@@ -13,6 +13,12 @@
         "RECORD_AUDIO",
         "POST_NOTIFICATIONS"
       ]
-    }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "97f0db65-5811-4738-b51d-0cd399297cf4"
+      }
+    },
+    "owner": "nit3iitr"
   }
 }

@@ -12,3 +12,5 @@ apps/mobile/.env
 *.log
 .DS_Store
 coverage/
+.vercel
+.env*
