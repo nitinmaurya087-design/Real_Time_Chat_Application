@@ -3,7 +3,7 @@ import { Server } from 'socket.io';
 import type { ClientToServerEvents, ServerToClientEvents } from '@realtime/contracts';
 import { socketSendMessageSchema } from '@realtime/validators';
 import { z } from 'zod';
-import { env } from '../config/env.js';
+import { env, getAllowedOrigins } from '../config/env.js';
 import { verifyAccessToken } from '../lib/security.js';
 import { prisma } from '../lib/prisma.js';
 import {
@@ -24,7 +24,7 @@ import {
 } from '../services/messageService.js';
 
 export function attachSocketGateway(httpServer: http.Server) {
-  const allowedOrigins = env.WEB_ORIGIN.split(',').map((s) => s.trim());
+  const allowedOrigins = getAllowedOrigins();
 
   const io = new Server<ClientToServerEvents, ServerToClientEvents>(httpServer, {
     cors: {

@@ -1,0 +1,35 @@
+databases:
+  - name: realtime-db
+    databaseName: realtime
+    user: realtime
+    plan: free
+    region: oregon
+
+services:
+  - type: web
+    name: realtime-api
+    runtime: node
+    region: oregon
+    plan: free
+    buildCommand: npm install --legacy-peer-deps && npm run build:contracts && npx prisma generate --schema=apps/api/prisma/schema.prisma && npm run build --workspace=@realtime/api
+    startCommand: npx prisma migrate deploy --schema=apps/api/prisma/schema.prisma && npm run start --workspace=@realtime/api
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: realtime-db
+          property: connectionString
+      - key: JWT_ACCESS_SECRET
+        generateValue: true
+      - key: JWT_REFRESH_SECRET
+        generateValue: true
+      - key: WEB_ORIGIN
+        value: https://realtime-web.vercel.app
+      - key: STORAGE_PROVIDER
+        value: local
+      - key: EMAIL_PROVIDER
+        value: dev-console
+      - key: PUSH_PROVIDER
+        value: unconfigured

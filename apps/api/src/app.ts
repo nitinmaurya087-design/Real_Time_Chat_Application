@@ -3,7 +3,7 @@ import cors from 'cors';
 import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
 import rateLimit from 'express-rate-limit';
-import { env } from './config/env.js';
+import { env, getAllowedOrigins } from './config/env.js';
 import { errorHandler } from './lib/errors.js';
 import { healthRouter } from './routes/health.js';
 import { authRouter } from './routes/auth.js';
@@ -24,7 +24,19 @@ import {
 
 export function createApp() {
   const app = express();
-  const allowedOrigins = env.WEB_ORIGIN.split(',').map((o) => o.trim());
+  app.set('trust proxy', 1);
+  const allowedOrigins = getAllowedOrigins();
+
+  app.get('/health', (_req, res) => {
+    res.status(200).json({
+      success: true,
+      data: {
+        status: 'ok',
+        service: 'realtime-api',
+        timestamp: new Date().toISOString(),
+      },
+    });
+  });
 
   app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
   app.use(
