@@ -1,0 +1,18 @@
+{
+  "expo": {
+    "name": "REALTIME",
+    "slug": "realtime-messaging",
+    "version": "1.0.0",
+    "scheme": "realtime",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "android": {
+      "package": "com.realtime.messaging",
+      "permissions": [
+        "INTERNET",
+        "RECORD_AUDIO",
+        "POST_NOTIFICATIONS"
+      ]
+    }
+  }
+}
