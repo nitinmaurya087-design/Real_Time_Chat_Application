@@ -1,0 +1,21 @@
+{
+  "name": "realtime-monorepo",
+  "private": true,
+  "version": "1.0.0",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev:api": "npm run dev --workspace=@realtime/api",
+    "dev:web": "npm run dev --workspace=@realtime/web",
+    "dev:mobile": "npm run start --workspace=@realtime/mobile",
+    "build:contracts": "npm run build --workspace=@realtime/contracts && npm run build --workspace=@realtime/validators",
+    "build": "npm run build:contracts && npm run build --workspace=@realtime/api && npm run build --workspace=@realtime/web",
+    "typecheck": "npm run typecheck --workspace=@realtime/contracts && npm run typecheck --workspace=@realtime/validators && npm run typecheck --workspace=@realtime/api && npm run typecheck --workspace=@realtime/web && npm run typecheck --workspace=@realtime/mobile",
+    "test": "npm run test --workspace=@realtime/validators && npm run test --workspace=@realtime/api && npm run test --workspace=@realtime/web"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.3"
+  }
+}

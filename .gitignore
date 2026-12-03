@@ -1,0 +1,14 @@
+node_modules/
+dist/
+build/
+.expo/
+.env
+.env.local
+.env.*.local
+apps/api/uploads/
+apps/api/.env
+apps/web/.env
+apps/mobile/.env
+*.log
+.DS_Store
+coverage/

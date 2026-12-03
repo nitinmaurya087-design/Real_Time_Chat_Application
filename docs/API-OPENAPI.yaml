@@ -1,0 +1,99 @@
+openapi: 3.1.0
+info:
+  title: REALTIME Messaging Platform API
+  version: 1.0.0
+  description: Shared REST API for Web and Android clients under /api/v1
+servers:
+  - url: http://localhost:4000/api/v1
+    description: Local development server
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+paths:
+  /health:
+    get:
+      summary: Liveness check
+      responses:
+        '200':
+          description: Service is alive
+  /ready:
+    get:
+      summary: Database readiness check
+      responses:
+        '200':
+          description: Database connected
+  /auth/register:
+    post:
+      summary: Register a new user and device session
+      responses:
+        '201':
+          description: User registered and tokens issued
+  /auth/login:
+    post:
+      summary: Login with username/email and password
+      responses:
+        '200':
+          description: Authenticated and tokens issued
+  /auth/refresh:
+    post:
+      summary: Rotate refresh token
+      responses:
+        '200':
+          description: New access and refresh tokens issued
+  /auth/logout:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Revoke current device session
+      responses:
+        '200':
+          description: Logged out
+  /users/me:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Get current user profile
+      responses:
+        '200':
+          description: Profile returned
+    patch:
+      security: [{ bearerAuth: [] }]
+      summary: Update profile and privacy settings
+      responses:
+        '200':
+          description: Profile updated
+  /users/search:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Privacy-aware user search
+      responses:
+        '200':
+          description: Matching users returned
+  /conversations:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: List user conversations with unread counts
+      responses:
+        '200':
+          description: Conversations returned
+  /conversations/direct:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Create or retrieve a 1:1 direct conversation
+      responses:
+        '200':
+          description: Direct conversation returned
+  /conversations/{id}/messages:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Fetch paginated messages
+      responses:
+        '200':
+          description: Messages returned
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Send a message idempotently
+      responses:
+        '201':
+          description: Message persisted and broadcast
