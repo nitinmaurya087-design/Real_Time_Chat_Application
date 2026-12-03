@@ -92,7 +92,14 @@ export async function apiFetch<T>(
     headers.set('Authorization', `Bearer ${session.accessToken}`);
   }
 
-  const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, { ...options, headers });
+  } catch {
+    throw new Error(
+      `Cannot reach REALTIME backend (${API_BASE}). Verify VITE_API_URL is configured and the backend service is running.`,
+    );
+  }
 
   if (res.status === 401 && retry && session?.refreshToken && !path.startsWith('/auth/')) {
     const newToken = await refreshAccessToken();

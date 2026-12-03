@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Bell,
+  BellOff,
   CircleDot,
   MessageSquare,
   Moon,
@@ -10,6 +10,7 @@ import {
   Settings,
   ShieldAlert,
   Sun,
+  Users,
   WifiOff,
 } from 'lucide-react';
 import type { ConversationDTO, MessageDTO, StatusDTO } from '@realtime/contracts';
@@ -21,16 +22,21 @@ import { AuthView } from './components/AuthView';
 import { ChatPanel } from './components/ChatPanel';
 import { NewChatModal } from './components/NewChatModal';
 import { SettingsModal } from './components/SettingsModal';
+import { RightInfoPanel } from './components/RightInfoPanel';
+
+type InboxFilter = 'ALL' | 'UNREAD' | 'FAVORITES' | 'GROUPS';
 
 export function App() {
   const [session, setSession] = useState<StoredSession | null>(() => loadSession());
   const [darkMode, setDarkMode] = useState(() => localStorage.getItem('rt_theme') === 'dark');
   const [connected, setConnected] = useState(false);
   const [activeTab, setActiveTab] = useState<'chats' | 'statuses' | 'admin'>('chats');
+  const [inboxFilter, setInboxFilter] = useState<InboxFilter>('ALL');
 
   const [conversations, setConversations] = useState<ConversationDTO[]>([]);
   const [loadingConvs, setLoadingConvs] = useState(false);
   const [activeConvId, setActiveConvId] = useState<string | null>(null);
+  const [infoOpen, setInfoOpen] = useState(false);
   const [messagesByConv, setMessagesByConv] = useState<Record<string, MessageDTO[]>>({});
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [typingByConv, setTypingByConv] = useState<Record<string, string[]>>({});
@@ -206,6 +212,7 @@ export function App() {
 
   const selectConversation = async (convId: string) => {
     setActiveConvId(convId);
+    setInfoOpen(false);
     setConversations((prev) =>
       prev.map((c) => (c.id === convId ? { ...c, unreadCount: 0 } : c)),
     );
@@ -232,11 +239,14 @@ export function App() {
   const filteredConversations = useMemo(() => {
     if (!session) return [];
     const q = inboxQuery.trim().toLowerCase();
-    if (!q) return conversations;
-    return conversations.filter((c) =>
-      getConversationDisplay(c, session.user.id).title.toLowerCase().includes(q),
-    );
-  }, [conversations, inboxQuery, session]);
+    return conversations.filter((c) => {
+      if (inboxFilter === 'UNREAD' && c.unreadCount === 0) return false;
+      if (inboxFilter === 'FAVORITES' && !c.pinnedAt) return false;
+      if (inboxFilter === 'GROUPS' && c.type !== 'GROUP') return false;
+      if (!q) return true;
+      return getConversationDisplay(c, session.user.id).title.toLowerCase().includes(q);
+    });
+  }, [conversations, inboxFilter, inboxQuery, session]);
 
   if (!session) {
     return <AuthView onAuthenticated={setSession} />;
@@ -259,23 +269,29 @@ export function App() {
   return (
     <div className="h-screen flex flex-col bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 overflow-hidden">
       {!connected && (
-        <div className="bg-amber-500 text-white text-xs font-medium px-4 py-1.5 flex items-center justify-center gap-2">
+        <div className="bg-amber-500 text-white text-xs font-medium px-4 py-1.5 flex items-center justify-center gap-2 shrink-0">
           <WifiOff className="w-3.5 h-3.5" />
-          Reconnecting to REALTIME server... Messages will sync automatically.
+          Connecting to REALTIME server... Messages will sync automatically.
         </div>
       )}
 
       <div className="flex-1 flex overflow-hidden">
-        {/* Navigation Rail */}
-        <aside className="w-16 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col items-center py-4 justify-between shrink-0">
-          <div className="flex flex-col items-center gap-5">
-            <BrandLogo size={34} />
+        {/* Far-Left Navigation Rail */}
+        <aside className="w-16 bg-slate-50 dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col items-center py-4 justify-between shrink-0">
+          <div className="flex flex-col items-center gap-4">
+            <button
+              onClick={() => setShowSettings(true)}
+              className="w-10 h-10 rounded-full bg-gradient-to-br from-sky-500 to-emerald-500 text-white font-bold text-xs flex items-center justify-center shadow"
+              title={`${session.user.profile.displayName} (@${session.user.username})`}
+            >
+              {session.user.profile.displayName.slice(0, 2).toUpperCase()}
+            </button>
             <button
               onClick={() => setActiveTab('chats')}
               className={`p-2.5 rounded-xl transition ${
                 activeTab === 'chats'
-                  ? 'bg-sky-500/15 text-sky-500'
-                  : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  ? 'bg-sky-500/15 text-sky-600 dark:text-sky-400'
+                  : 'text-slate-500 hover:bg-slate-200/70 dark:hover:bg-slate-800'
               }`}
               title="Chats"
             >
@@ -285,8 +301,8 @@ export function App() {
               onClick={() => setActiveTab('statuses')}
               className={`p-2.5 rounded-xl transition ${
                 activeTab === 'statuses'
-                  ? 'bg-sky-500/15 text-sky-500'
-                  : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  ? 'bg-sky-500/15 text-sky-600 dark:text-sky-400'
+                  : 'text-slate-500 hover:bg-slate-200/70 dark:hover:bg-slate-800'
               }`}
               title="Statuses"
             >
@@ -297,8 +313,8 @@ export function App() {
                 onClick={() => setActiveTab('admin')}
                 className={`p-2.5 rounded-xl transition ${
                   activeTab === 'admin'
-                    ? 'bg-sky-500/15 text-sky-500'
-                    : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    ? 'bg-sky-500/15 text-sky-600 dark:text-sky-400'
+                    : 'text-slate-500 hover:bg-slate-200/70 dark:hover:bg-slate-800'
                 }`}
                 title="Admin Console"
               >
@@ -310,14 +326,14 @@ export function App() {
           <div className="flex flex-col items-center gap-3">
             <button
               onClick={() => setDarkMode(!darkMode)}
-              className="p-2.5 rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="p-2.5 rounded-xl text-slate-500 hover:bg-slate-200/70 dark:hover:bg-slate-800"
               title="Toggle theme"
             >
               {darkMode ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
             </button>
             <button
               onClick={() => setShowSettings(true)}
-              className="p-2.5 rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="p-2.5 rounded-xl text-slate-500 hover:bg-slate-200/70 dark:hover:bg-slate-800"
               title="Settings"
             >
               <Settings className="w-5 h-5" />
@@ -397,25 +413,27 @@ export function App() {
           </main>
         ) : (
           <>
-            {/* Inbox Sidebar */}
+            {/* Left Chat List Sidebar */}
             <section
               className={`${
                 activeConv ? 'hidden md:flex' : 'flex'
-              } w-full md:w-80 lg:w-96 flex-col bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800`}
+              } w-full md:w-80 lg:w-96 flex-col bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 shrink-0`}
             >
-              <div className="p-4 border-b border-slate-200 dark:border-slate-800 space-y-3">
+              <div className="px-4 pt-3.5 pb-2.5 border-b border-slate-200 dark:border-slate-800 space-y-3">
                 <div className="flex items-center justify-between">
-                  <div>
-                    <h1 className="font-bold text-lg tracking-tight">Chats</h1>
-                    <p className="text-xs text-slate-500">@{session.user.username}</p>
+                  <div className="flex items-center gap-2">
+                    <BrandLogo size={28} />
+                    <h1 className="font-bold text-lg tracking-tight">REALTIME</h1>
                   </div>
-                  <button
-                    onClick={() => setShowNewChat(true)}
-                    className="p-2 rounded-xl bg-sky-500 text-white hover:bg-sky-600 transition"
-                    title="New chat or group"
-                  >
-                    <Plus className="w-4 h-4" />
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      onClick={() => setShowNewChat(true)}
+                      className="p-2 rounded-xl bg-sky-500 text-white hover:bg-sky-600 transition"
+                      title="New chat or group"
+                    >
+                      <Plus className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
 
                 <div className="relative">
@@ -424,22 +442,48 @@ export function App() {
                     type="text"
                     value={inboxQuery}
                     onChange={(e) => setInboxQuery(e.target.value)}
-                    placeholder="Search conversations..."
+                    placeholder="Search or start new chat..."
                     className="w-full pl-9 pr-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-sm focus:outline-none"
                   />
+                </div>
+
+                {/* Filter Tabs */}
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                  {(
+                    [
+                      ['ALL', 'All'],
+                      ['UNREAD', 'Unread'],
+                      ['FAVORITES', 'Favorites'],
+                      ['GROUPS', 'Groups'],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <button
+                      key={key}
+                      onClick={() => setInboxFilter(key)}
+                      className={`px-3 py-1 rounded-full text-xs font-medium transition whitespace-nowrap ${
+                        inboxFilter === key
+                          ? 'bg-sky-500/15 text-sky-600 dark:text-sky-400'
+                          : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
                 </div>
               </div>
 
               <div className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800/70">
                 {loadingConvs ? (
                   <div className="p-4 space-y-3 animate-pulse">
-                    {[1, 2, 3].map((i) => (
+                    {[1, 2, 3, 4].map((i) => (
                       <div key={i} className="h-14 rounded-xl bg-slate-200 dark:bg-slate-800" />
                     ))}
                   </div>
                 ) : filteredConversations.length === 0 ? (
                   <div className="p-8 text-center text-sm text-slate-500">
-                    No conversations yet. Click <strong>+</strong> to start messaging.
+                    {inboxFilter === 'ALL'
+                      ? 'No conversations yet. Click + to start messaging.'
+                      : `No ${inboxFilter.toLowerCase()} conversations.`}
                   </div>
                 ) : (
                   filteredConversations.map((c) => {
@@ -455,8 +499,12 @@ export function App() {
                             : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'
                         }`}
                       >
-                        <div className="relative w-11 h-11 rounded-full bg-gradient-to-br from-sky-500 to-emerald-500 text-white font-semibold flex items-center justify-center shrink-0">
-                          {d.title.slice(0, 2).toUpperCase()}
+                        <div className="relative w-12 h-12 rounded-full bg-gradient-to-br from-sky-500 to-emerald-500 text-white font-semibold flex items-center justify-center shrink-0">
+                          {c.type === 'GROUP' ? (
+                            <Users className="w-5 h-5" />
+                          ) : (
+                            d.title.slice(0, 2).toUpperCase()
+                          )}
                           {d.online && (
                             <span className="absolute bottom-0 right-0 w-3 h-3 bg-emerald-500 border-2 border-white dark:border-slate-900 rounded-full" />
                           )}
@@ -464,11 +512,16 @@ export function App() {
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center justify-between">
                             <span className="font-semibold text-sm truncate flex items-center gap-1">
-                              {c.pinnedAt && <Pin className="w-3 h-3 text-sky-500" />}
                               {d.title}
                             </span>
                             {c.lastMessage && (
-                              <span className="text-[11px] text-slate-400">
+                              <span
+                                className={`text-[11px] ${
+                                  c.unreadCount > 0
+                                    ? 'text-sky-600 dark:text-sky-400 font-semibold'
+                                    : 'text-slate-400'
+                                }`}
+                              >
                                 {formatTime(c.lastMessage.createdAt)}
                               </span>
                             )}
@@ -481,11 +534,15 @@ export function App() {
                                   : c.lastMessage.body ?? 'Attachment'
                                 : 'No messages yet'}
                             </p>
-                            {c.unreadCount > 0 && (
-                              <span className="ml-2 px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-sky-500 text-white">
-                                {c.unreadCount}
-                              </span>
-                            )}
+                            <div className="flex items-center gap-1.5 ml-2 shrink-0">
+                              {c.mutedUntil && <BellOff className="w-3.5 h-3.5 text-slate-400" />}
+                              {c.pinnedAt && <Pin className="w-3.5 h-3.5 text-sky-500" />}
+                              {c.unreadCount > 0 && (
+                                <span className="px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-emerald-500 text-white">
+                                  {c.unreadCount}
+                                </span>
+                              )}
+                            </div>
                           </div>
                         </div>
                       </button>
@@ -495,8 +552,8 @@ export function App() {
               </div>
             </section>
 
-            {/* Active Chat Panel */}
-            <main className={`${activeConv ? 'flex' : 'hidden md:flex'} flex-1 flex-col`}>
+            {/* Main Chat Area */}
+            <main className={`${activeConv ? 'flex' : 'hidden md:flex'} flex-1 flex-col min-w-0`}>
               {activeConv ? (
                 <ChatPanel
                   conversation={activeConv}
@@ -505,6 +562,8 @@ export function App() {
                   socket={socketRef.current}
                   typingUsers={typingByConv[activeConv.id] ?? []}
                   loadingMessages={loadingMessages}
+                  infoOpen={infoOpen}
+                  onToggleInfo={() => setInfoOpen((v) => !v)}
                   onBack={() => setActiveConvId(null)}
                   onOptimisticSend={(msg) =>
                     setMessagesByConv((prev) => ({
@@ -520,23 +579,59 @@ export function App() {
                       ),
                     }))
                   }
-                  onBlockUser={async (uid) => {
-                    await api.blockUser(uid);
-                    setActiveConvId(null);
-                  }}
                 />
               ) : (
-                <div className="flex-1 flex flex-col items-center justify-center text-center p-8 text-slate-400">
-                  <BrandLogo size={56} />
-                  <h2 className="mt-4 text-lg font-semibold text-slate-700 dark:text-slate-200">
-                    Welcome to REALTIME
+                <div className="flex-1 flex flex-col items-center justify-center text-center p-8 bg-slate-50 dark:bg-slate-950">
+                  <div className="p-5 rounded-3xl bg-white dark:bg-slate-900 shadow-lg border border-slate-200/80 dark:border-slate-800 mb-5">
+                    <BrandLogo size={64} />
+                  </div>
+                  <h2 className="text-2xl font-bold text-slate-800 dark:text-white tracking-tight">
+                    REALTIME for Web
                   </h2>
-                  <p className="text-sm max-w-sm mt-1">
-                    Select a conversation from the inbox or start a new chat to begin messaging in real time.
+                  <p className="text-sm text-slate-500 dark:text-slate-400 max-w-md mt-2">
+                    Send and receive persistent messages across Web and Android in real time with
+                    delivery receipts, media sharing, and offline sync.
+                  </p>
+                  <p className="mt-6 text-xs font-medium px-4 py-2 rounded-full bg-sky-500/10 text-sky-600 dark:text-sky-400">
+                    Select a conversation to start messaging
                   </p>
                 </div>
               )}
             </main>
+
+            {/* Right Conversation Info Panel */}
+            {activeConv && infoOpen && (
+              <RightInfoPanel
+                conversation={activeConv}
+                messages={messagesByConv[activeConv.id] ?? []}
+                currentUserId={session.user.id}
+                onClose={() => setInfoOpen(false)}
+                onToggleMute={async () => {
+                  const updated = await api.updateConversationMeta(activeConv.id, {
+                    muted: !activeConv.mutedUntil,
+                  });
+                  setConversations((prev) =>
+                    prev.map((c) => (c.id === updated.id ? updated : c)),
+                  );
+                }}
+                onTogglePin={async () => {
+                  const updated = await api.updateConversationMeta(activeConv.id, {
+                    pinned: !activeConv.pinnedAt,
+                  });
+                  setConversations((prev) =>
+                    prev.map((c) => (c.id === updated.id ? updated : c)),
+                  );
+                }}
+                onBlockUser={async (uid) => {
+                  await api.blockUser(uid);
+                  setInfoOpen(false);
+                  setActiveConvId(null);
+                }}
+                onReportUser={async (uid) => {
+                  await api.reportUser(uid, 'Reported from conversation info');
+                }}
+              />
+            )}
           </>
         )}
       </div>

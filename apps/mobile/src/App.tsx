@@ -1,6 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  BackHandler,
   FlatList,
   KeyboardAvoidingView,
   Platform,
@@ -10,12 +11,14 @@ import {
   TextInput,
   TouchableOpacity,
   View,
+  useColorScheme,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { io, type Socket } from 'socket.io-client';
 import type {
   ClientToServerEvents,
   ConversationDTO,
+  DeviceDTO,
   MessageDTO,
   PublicUserDTO,
   ServerToClientEvents,
@@ -30,7 +33,13 @@ import {
 
 type MobileSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
 
+function formatShortTime(iso: string) {
+  return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
 export default function App() {
+  const systemScheme = useColorScheme();
+  const [darkMode, setDarkMode] = useState(systemScheme === 'dark');
   const [session, setSession] = useState<MobileSession | null>(null);
   const [booting, setBooting] = useState(true);
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
@@ -43,20 +52,54 @@ export default function App() {
 
   const [connected, setConnected] = useState(false);
   const [conversations, setConversations] = useState<ConversationDTO[]>([]);
+  const [filter, setFilter] = useState<'ALL' | 'UNREAD' | 'GROUPS'>('ALL');
   const [activeConv, setActiveConv] = useState<ConversationDTO | null>(null);
+  const [showSettings, setShowSettings] = useState(false);
+  const [devices, setDevices] = useState<DeviceDTO[]>([]);
   const [messages, setMessages] = useState<MessageDTO[]>([]);
   const [draft, setDraft] = useState('');
+  const [replyTo, setReplyTo] = useState<MessageDTO | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<PublicUserDTO[]>([]);
   const [typing, setTyping] = useState(false);
 
   const socketRef = useRef<MobileSocket | null>(null);
 
+  const theme = useMemo(
+    () => ({
+      bg: darkMode ? '#0B141A' : '#F8FAFC',
+      card: darkMode ? '#111B21' : '#FFFFFF',
+      chatBg: darkMode ? '#0B141A' : '#EFEAE2',
+      bubbleMine: darkMode ? '#005C4B' : '#D9FDD3',
+      bubbleTheirs: darkMode ? '#202C33' : '#FFFFFF',
+      text: darkMode ? '#E9EDEF' : '#0F172A',
+      subtext: darkMode ? '#8696A0' : '#64748B',
+      border: darkMode ? '#222E35' : '#E2E8F0',
+      inputBg: darkMode ? '#2A3942' : '#F1F5F9',
+    }),
+    [darkMode],
+  );
+
   useEffect(() => {
     loadMobileSession()
       .then((s) => setSession(s))
       .finally(() => setBooting(false));
   }, []);
+
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (showSettings) {
+        setShowSettings(false);
+        return true;
+      }
+      if (activeConv) {
+        setActiveConv(null);
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [activeConv, showSettings]);
 
   useEffect(() => {
     if (!session) return;
@@ -143,6 +186,7 @@ export default function App() {
   const openConversation = async (conv: ConversationDTO) => {
     setActiveConv(conv);
     setTyping(false);
+    setReplyTo(null);
     const res = await mobileApi.getMessages(conv.id);
     setMessages(res.messages);
     const lastSeq = res.messages[res.messages.length - 1]?.sequence ?? 0;
@@ -155,7 +199,9 @@ export default function App() {
     if (!activeConv || !draft.trim() || !session) return;
     const clientMessageId = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
     const body = draft.trim();
+    const currentReply = replyTo;
     setDraft('');
+    setReplyTo(null);
 
     setMessages((prev) => [
       ...prev,
@@ -166,7 +212,10 @@ export default function App() {
         clientMessageId,
         type: 'TEXT',
         body,
-        replyToId: null,
+        replyToId: currentReply?.id ?? null,
+        replyTo: currentReply
+          ? { id: currentReply.id, senderId: currentReply.senderId, type: currentReply.type, body: currentReply.body }
+          : null,
         forwardedFromId: null,
         sequence: (prev[prev.length - 1]?.sequence ?? 0) + 1,
         editedAt: null,
@@ -183,6 +232,7 @@ export default function App() {
       clientMessageId,
       type: 'TEXT',
       body,
+      replyToId: currentReply?.id ?? null,
     });
   };
 
@@ -196,9 +246,17 @@ export default function App() {
     setSearchResults(res.users);
   };
 
+  const filteredConversations = useMemo(() => {
+    return conversations.filter((c) => {
+      if (filter === 'UNREAD' && c.unreadCount === 0) return false;
+      if (filter === 'GROUPS' && c.type !== 'GROUP') return false;
+      return true;
+    });
+  }, [conversations, filter]);
+
   if (booting) {
     return (
-      <SafeAreaView style={styles.center}>
+      <SafeAreaView style={[styles.center, { backgroundColor: theme.bg }]}>
         <ActivityIndicator size="large" color="#0EA5E9" />
       </SafeAreaView>
     );
@@ -206,24 +264,26 @@ export default function App() {
 
   if (!session) {
     return (
-      <SafeAreaView style={styles.container}>
-        <StatusBar style="auto" />
+      <SafeAreaView style={[styles.container, { backgroundColor: theme.bg }]}>
+        <StatusBar style={darkMode ? 'light' : 'dark'} />
         <View style={styles.authBox}>
           <Text style={styles.brand}>REALTIME</Text>
-          <Text style={styles.subtitle}>Android Messaging Client</Text>
+          <Text style={[styles.subtitle, { color: theme.subtext }]}>
+            Fast, reliable cross-device messaging
+          </Text>
 
-          <View style={styles.toggleRow}>
+          <View style={[styles.toggleRow, { backgroundColor: theme.inputBg }]}>
             <TouchableOpacity
               onPress={() => setAuthMode('login')}
-              style={[styles.toggleBtn, authMode === 'login' && styles.toggleActive]}
+              style={[styles.toggleBtn, authMode === 'login' && { backgroundColor: theme.card }]}
             >
-              <Text style={styles.toggleText}>Sign In</Text>
+              <Text style={[styles.toggleText, { color: theme.text }]}>Sign In</Text>
             </TouchableOpacity>
             <TouchableOpacity
               onPress={() => setAuthMode('register')}
-              style={[styles.toggleBtn, authMode === 'register' && styles.toggleActive]}
+              style={[styles.toggleBtn, authMode === 'register' && { backgroundColor: theme.card }]}
             >
-              <Text style={styles.toggleText}>Register</Text>
+              <Text style={[styles.toggleText, { color: theme.text }]}>Register</Text>
             </TouchableOpacity>
           </View>
 
@@ -231,8 +291,9 @@ export default function App() {
 
           {authMode === 'login' ? (
             <TextInput
-              style={styles.input}
+              style={[styles.input, { backgroundColor: theme.card, borderColor: theme.border, color: theme.text }]}
               placeholder="Username or email"
+              placeholderTextColor={theme.subtext}
               autoCapitalize="none"
               value={identifier}
               onChangeText={setIdentifier}
@@ -240,21 +301,24 @@ export default function App() {
           ) : (
             <>
               <TextInput
-                style={styles.input}
+                style={[styles.input, { backgroundColor: theme.card, borderColor: theme.border, color: theme.text }]}
                 placeholder="Username"
+                placeholderTextColor={theme.subtext}
                 autoCapitalize="none"
                 value={username}
                 onChangeText={setUsername}
               />
               <TextInput
-                style={styles.input}
+                style={[styles.input, { backgroundColor: theme.card, borderColor: theme.border, color: theme.text }]}
                 placeholder="Display Name"
+                placeholderTextColor={theme.subtext}
                 value={displayName}
                 onChangeText={setDisplayName}
               />
               <TextInput
-                style={styles.input}
+                style={[styles.input, { backgroundColor: theme.card, borderColor: theme.border, color: theme.text }]}
                 placeholder="Email"
+                placeholderTextColor={theme.subtext}
                 autoCapitalize="none"
                 keyboardType="email-address"
                 value={email}
@@ -264,8 +328,9 @@ export default function App() {
           )}
 
           <TextInput
-            style={styles.input}
+            style={[styles.input, { backgroundColor: theme.card, borderColor: theme.border, color: theme.text }]}
             placeholder="Password (min 8 chars)"
+            placeholderTextColor={theme.subtext}
             secureTextEntry
             value={password}
             onChangeText={setPassword}
@@ -281,20 +346,83 @@ export default function App() {
     );
   }
 
+  if (showSettings) {
+    return (
+      <SafeAreaView style={[styles.container, { backgroundColor: theme.bg }]}>
+        <StatusBar style={darkMode ? 'light' : 'dark'} />
+        <View style={[styles.header, { backgroundColor: theme.card, borderBottomColor: theme.border }]}>
+          <TouchableOpacity onPress={() => setShowSettings(false)} style={styles.backBtn}>
+            <Text style={styles.backText}>← Back</Text>
+          </TouchableOpacity>
+          <Text style={[styles.headerTitle, { color: theme.text }]}>Settings</Text>
+          <View style={{ width: 48 }} />
+        </View>
+
+        <View style={{ padding: 16, gap: 14 }}>
+          <View style={[styles.cardBox, { backgroundColor: theme.card, borderColor: theme.border }]}>
+            <Text style={[styles.convTitle, { color: theme.text }]}>
+              {session.user.profile.displayName}
+            </Text>
+            <Text style={{ color: theme.subtext, fontSize: 13 }}>@{session.user.username}</Text>
+          </View>
+
+          <TouchableOpacity
+            onPress={() => setDarkMode(!darkMode)}
+            style={[styles.cardBox, { backgroundColor: theme.card, borderColor: theme.border }]}
+          >
+            <Text style={[styles.convTitle, { color: theme.text }]}>
+              Theme: {darkMode ? 'Dark Mode' : 'Light Mode'} (Tap to switch)
+            </Text>
+          </TouchableOpacity>
+
+          <View style={[styles.cardBox, { backgroundColor: theme.card, borderColor: theme.border }]}>
+            <Text style={[styles.convTitle, { color: theme.text, marginBottom: 8 }]}>
+              Linked Devices ({devices.length})
+            </Text>
+            {devices.map((d) => (
+              <Text key={d.id} style={{ color: theme.subtext, fontSize: 12, marginBottom: 4 }}>
+                • {d.deviceName} ({d.platform}) {d.isCurrent ? '(This device)' : ''}
+              </Text>
+            ))}
+          </View>
+
+          <TouchableOpacity
+            style={[styles.primaryBtn, { backgroundColor: '#EF4444' }]}
+            onPress={async () => {
+              await mobileApi.logout().catch(() => undefined);
+              await saveMobileSession(null);
+              setShowSettings(false);
+              setSession(null);
+            }}
+          >
+            <Text style={styles.primaryBtnText}>Log Out</Text>
+          </TouchableOpacity>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
   if (activeConv) {
     const other = activeConv.members.find((m) => m.userId !== session.user.id);
     const title = activeConv.type === 'GROUP' ? (activeConv.title ?? 'Group') : (other?.displayName ?? 'Chat');
 
     return (
-      <SafeAreaView style={styles.container}>
-        <StatusBar style="auto" />
-        <View style={styles.header}>
+      <SafeAreaView style={[styles.container, { backgroundColor: theme.chatBg }]}>
+        <StatusBar style={darkMode ? 'light' : 'dark'} />
+        <View style={[styles.header, { backgroundColor: theme.card, borderBottomColor: theme.border }]}>
           <TouchableOpacity onPress={() => setActiveConv(null)} style={styles.backBtn}>
-            <Text style={styles.backText}>← Back</Text>
+            <Text style={styles.backText}>←</Text>
           </TouchableOpacity>
-          <View>
-            <Text style={styles.headerTitle}>{title}</Text>
-            <Text style={styles.headerSub}>{typing ? 'Typing...' : connected ? 'Connected' : 'Reconnecting...'}</Text>
+          <View style={styles.avatarSmall}>
+            <Text style={styles.avatarText}>{title.slice(0, 2).toUpperCase()}</Text>
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.headerTitle, { color: theme.text }]} numberOfLines={1}>
+              {title}
+            </Text>
+            <Text style={[styles.headerSub, { color: typing ? '#10B981' : theme.subtext }]}>
+              {typing ? 'typing...' : connected ? (other?.online ? 'Online' : 'Connected') : 'Reconnecting...'}
+            </Text>
           </View>
         </View>
 
@@ -308,20 +436,61 @@ export default function App() {
             contentContainerStyle={{ padding: 12 }}
             renderItem={({ item }) => {
               const mine = item.senderId === session.user.id;
+              const isRead = mine && item.receipts.some((r) => r.userId !== session.user.id && r.readAt);
+              const isDelivered =
+                mine && item.receipts.some((r) => r.userId !== session.user.id && r.deliveredAt);
+
               return (
-                <View style={[styles.bubble, mine ? styles.bubbleMine : styles.bubbleTheirs]}>
-                  <Text style={mine ? styles.bubbleTextMine : styles.bubbleTextTheirs}>
-                    {item.deletedForEveryoneAt ? 'Message deleted' : (item.body ?? 'Attachment')}
+                <TouchableOpacity
+                  onLongPress={() => setReplyTo(item)}
+                  activeOpacity={0.85}
+                  style={[
+                    styles.bubble,
+                    { backgroundColor: mine ? theme.bubbleMine : theme.bubbleTheirs },
+                    mine ? styles.bubbleMineAlign : styles.bubbleTheirsAlign,
+                  ]}
+                >
+                  {item.replyTo && (
+                    <View style={styles.replyBox}>
+                      <Text style={{ fontSize: 11, color: theme.subtext }} numberOfLines={1}>
+                        {item.replyTo.body ?? 'Attachment'}
+                      </Text>
+                    </View>
+                  )}
+                  <Text style={{ color: theme.text, fontSize: 15 }}>
+                    {item.deletedForEveryoneAt ? 'This message was deleted' : (item.body ?? 'Attachment')}
                   </Text>
-                </View>
+                  <View style={styles.metaRow}>
+                    <Text style={{ fontSize: 10, color: theme.subtext }}>
+                      {formatShortTime(item.createdAt)}
+                    </Text>
+                    {mine && (
+                      <Text style={{ fontSize: 11, color: isRead ? '#0EA5E9' : theme.subtext, marginLeft: 4 }}>
+                        {isRead || isDelivered ? '✓✓' : '✓'}
+                      </Text>
+                    )}
+                  </View>
+                </TouchableOpacity>
               );
             }}
           />
 
-          <View style={styles.composer}>
+          {replyTo && (
+            <View style={[styles.replyBanner, { backgroundColor: theme.card, borderTopColor: theme.border }]}>
+              <Text style={{ color: theme.subtext, fontSize: 12, flex: 1 }} numberOfLines={1}>
+                Replying to: {replyTo.body ?? 'Attachment'}
+              </Text>
+              <TouchableOpacity onPress={() => setReplyTo(null)}>
+                <Text style={{ color: '#0EA5E9', fontWeight: '600' }}>Cancel</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+
+          <View style={[styles.composer, { backgroundColor: theme.card, borderTopColor: theme.border }]}>
             <TextInput
-              style={styles.composerInput}
-              placeholder="Type a message..."
+              style={[styles.composerInput, { backgroundColor: theme.inputBg, color: theme.text }]}
+              placeholder="Message"
+              placeholderTextColor={theme.subtext}
               value={draft}
               onChangeText={(t) => {
                 setDraft(t);
@@ -329,7 +498,7 @@ export default function App() {
               }}
             />
             <TouchableOpacity style={styles.sendBtn} onPress={sendMessage}>
-              <Text style={{ color: '#fff', fontWeight: '600' }}>Send</Text>
+              <Text style={{ color: '#fff', fontWeight: '700' }}>Send</Text>
             </TouchableOpacity>
           </View>
         </KeyboardAvoidingView>
@@ -338,37 +507,54 @@ export default function App() {
   }
 
   return (
-    <SafeAreaView style={styles.container}>
-      <StatusBar style="auto" />
-      <View style={styles.header}>
+    <SafeAreaView style={[styles.container, { backgroundColor: theme.bg }]}>
+      <StatusBar style={darkMode ? 'light' : 'dark'} />
+      <View style={[styles.header, { backgroundColor: theme.card, borderBottomColor: theme.border }]}>
         <View>
-          <Text style={styles.headerTitle}>REALTIME</Text>
-          <Text style={styles.headerSub}>
+          <Text style={[styles.headerTitle, { color: '#0EA5E9', fontSize: 20 }]}>REALTIME</Text>
+          <Text style={[styles.headerSub, { color: theme.subtext }]}>
             @{session.user.username} • {connected ? 'Online' : 'Offline'}
           </Text>
         </View>
         <TouchableOpacity
-          onPress={async () => {
-            await mobileApi.logout().catch(() => undefined);
-            await saveMobileSession(null);
-            setSession(null);
+          onPress={() => {
+            mobileApi.getDevices().then(setDevices).catch(() => undefined);
+            setShowSettings(true);
           }}
         >
-          <Text style={{ color: '#EF4444', fontWeight: '600' }}>Logout</Text>
+          <Text style={{ color: '#0EA5E9', fontWeight: '600' }}>Settings</Text>
         </TouchableOpacity>
       </View>
 
-      <View style={{ padding: 12 }}>
+      <View style={{ padding: 12, backgroundColor: theme.card, borderBottomWidth: 1, borderBottomColor: theme.border }}>
         <TextInput
-          style={styles.input}
+          style={[styles.input, { backgroundColor: theme.inputBg, borderColor: theme.border, color: theme.text, marginBottom: 8 }]}
           placeholder="Search users to start a chat..."
+          placeholderTextColor={theme.subtext}
           value={searchQuery}
           onChangeText={handleSearch}
         />
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          {(['ALL', 'UNREAD', 'GROUPS'] as const).map((f) => (
+            <TouchableOpacity
+              key={f}
+              onPress={() => setFilter(f)}
+              style={[
+                styles.filterChip,
+                { backgroundColor: filter === f ? '#0EA5E920' : theme.inputBg },
+              ]}
+            >
+              <Text style={{ fontSize: 12, fontWeight: '600', color: filter === f ? '#0EA5E9' : theme.subtext }}>
+                {f === 'ALL' ? 'All' : f === 'UNREAD' ? 'Unread' : 'Groups'}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+
         {searchResults.map((u) => (
           <TouchableOpacity
             key={u.id}
-            style={styles.convRow}
+            style={[styles.convRow, { backgroundColor: theme.card, borderBottomColor: theme.border }]}
             onPress={async () => {
               const conv = await mobileApi.createDirectConversation(u.id);
               setSearchQuery('');
@@ -376,24 +562,48 @@ export default function App() {
               await openConversation(conv);
             }}
           >
-            <Text style={styles.convTitle}>{u.displayName}</Text>
-            <Text style={styles.convSub}>@{u.username} — Tap to chat</Text>
+            <Text style={[styles.convTitle, { color: theme.text }]}>{u.displayName}</Text>
+            <Text style={[styles.convSub, { color: theme.subtext }]}>@{u.username} — Tap to chat</Text>
           </TouchableOpacity>
         ))}
       </View>
 
       <FlatList
-        data={conversations}
+        data={filteredConversations}
         keyExtractor={(c) => c.id}
         renderItem={({ item }) => {
           const other = item.members.find((m) => m.userId !== session.user.id);
           const title = item.type === 'GROUP' ? (item.title ?? 'Group') : (other?.displayName ?? 'Chat');
           return (
-            <TouchableOpacity style={styles.convRow} onPress={() => openConversation(item)}>
-              <Text style={styles.convTitle}>{title}</Text>
-              <Text style={styles.convSub} numberOfLines={1}>
-                {item.lastMessage?.body ?? 'No messages yet'}
-              </Text>
+            <TouchableOpacity
+              style={[styles.convRow, { backgroundColor: theme.card, borderBottomColor: theme.border }]}
+              onPress={() => openConversation(item)}
+            >
+              <View style={styles.avatar}>
+                <Text style={styles.avatarText}>{title.slice(0, 2).toUpperCase()}</Text>
+              </View>
+              <View style={{ flex: 1 }}>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                  <Text style={[styles.convTitle, { color: theme.text }]}>{title}</Text>
+                  {item.lastMessage && (
+                    <Text style={{ fontSize: 11, color: theme.subtext }}>
+                      {formatShortTime(item.lastMessage.createdAt)}
+                    </Text>
+                  )}
+                </View>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 2 }}>
+                  <Text style={[styles.convSub, { color: theme.subtext, flex: 1 }]} numberOfLines={1}>
+                    {item.lastMessage?.body ?? 'No messages yet'}
+                  </Text>
+                  {item.unreadCount > 0 && (
+                    <View style={styles.unreadBadge}>
+                      <Text style={{ color: '#fff', fontSize: 10, fontWeight: '700' }}>
+                        {item.unreadCount}
+                      </Text>
+                    </View>
+                  )}
+                </View>
+              </View>
             </TouchableOpacity>
           );
         }}
@@ -403,20 +613,17 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F8FAFC' },
+  container: { flex: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   authBox: { flex: 1, justifyContent: 'center', padding: 24 },
-  brand: { fontSize: 28, fontWeight: '800', color: '#0EA5E9', textAlign: 'center' },
-  subtitle: { fontSize: 13, color: '#64748B', textAlign: 'center', marginBottom: 24 },
-  toggleRow: { flexDirection: 'row', backgroundColor: '#E2E8F0', borderRadius: 10, padding: 4, marginBottom: 16 },
+  brand: { fontSize: 30, fontWeight: '800', color: '#0EA5E9', textAlign: 'center' },
+  subtitle: { fontSize: 13, textAlign: 'center', marginBottom: 24 },
+  toggleRow: { flexDirection: 'row', borderRadius: 10, padding: 4, marginBottom: 16 },
   toggleBtn: { flex: 1, paddingVertical: 8, alignItems: 'center', borderRadius: 8 },
-  toggleActive: { backgroundColor: '#FFFFFF' },
-  toggleText: { fontWeight: '600', color: '#0F172A' },
+  toggleText: { fontWeight: '600' },
   errorText: { color: '#EF4444', fontSize: 13, marginBottom: 12, textAlign: 'center' },
   input: {
-    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: '#CBD5E1',
     borderRadius: 10,
     paddingHorizontal: 14,
     paddingVertical: 11,
@@ -434,42 +641,71 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
+    paddingHorizontal: 14,
     paddingVertical: 12,
-    backgroundColor: '#FFFFFF',
     borderBottomWidth: 1,
-    borderBottomColor: '#E2E8F0',
   },
-  backBtn: { marginRight: 12 },
-  backText: { color: '#0EA5E9', fontWeight: '600', fontSize: 15 },
-  headerTitle: { fontSize: 17, fontWeight: '700', color: '#0F172A' },
-  headerSub: { fontSize: 12, color: '#64748B' },
+  backBtn: { marginRight: 10, paddingRight: 4 },
+  backText: { color: '#0EA5E9', fontWeight: '700', fontSize: 18 },
+  headerTitle: { fontSize: 16, fontWeight: '700' },
+  headerSub: { fontSize: 12 },
+  filterChip: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16 },
   convRow: {
-    backgroundColor: '#FFFFFF',
-    paddingHorizontal: 16,
-    paddingVertical: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
     borderBottomWidth: 1,
-    borderBottomColor: '#F1F5F9',
   },
-  convTitle: { fontSize: 15, fontWeight: '600', color: '#0F172A' },
-  convSub: { fontSize: 13, color: '#64748B', marginTop: 2 },
-  bubble: { maxWidth: '78%', paddingHorizontal: 14, paddingVertical: 10, borderRadius: 16, marginBottom: 8 },
-  bubbleMine: { alignSelf: 'flex-end', backgroundColor: '#0EA5E9' },
-  bubbleTheirs: { alignSelf: 'flex-start', backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0' },
-  bubbleTextMine: { color: '#FFFFFF', fontSize: 14 },
-  bubbleTextTheirs: { color: '#0F172A', fontSize: 14 },
+  avatar: {
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    backgroundColor: '#0EA5E9',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarSmall: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#0EA5E9',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 10,
+  },
+  avatarText: { color: '#FFFFFF', fontWeight: '700', fontSize: 14 },
+  convTitle: { fontSize: 15, fontWeight: '600' },
+  convSub: { fontSize: 13 },
+  unreadBadge: {
+    backgroundColor: '#10B981',
+    borderRadius: 10,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    marginLeft: 8,
+  },
+  bubble: { maxWidth: '80%', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 14, marginBottom: 8 },
+  bubbleMineAlign: { alignSelf: 'flex-end' },
+  bubbleTheirsAlign: { alignSelf: 'flex-start' },
+  replyBox: { borderLeftWidth: 3, borderLeftColor: '#0EA5E9', paddingLeft: 8, marginBottom: 4 },
+  metaRow: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', marginTop: 3 },
+  replyBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderTopWidth: 1,
+  },
   composer: {
     flexDirection: 'row',
     padding: 10,
-    backgroundColor: '#FFFFFF',
     borderTopWidth: 1,
-    borderTopColor: '#E2E8F0',
     alignItems: 'center',
     gap: 8,
   },
   composerInput: {
     flex: 1,
-    backgroundColor: '#F1F5F9',
     borderRadius: 20,
     paddingHorizontal: 16,
     paddingVertical: 10,
@@ -481,4 +717,5 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 10,
   },
+  cardBox: { padding: 14, borderRadius: 12, borderWidth: 1 },
 });
