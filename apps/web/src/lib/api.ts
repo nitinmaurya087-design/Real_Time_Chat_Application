@@ -123,6 +123,11 @@ export async function apiFetch<T>(
 }
 
 export const api = {
+  createGuestSession: (deviceName: string) =>
+    apiFetch<{ user: AuthUserDTO; tokens: AuthTokensDTO }>('/auth/guest', {
+      method: 'POST',
+      body: JSON.stringify({ deviceName, platform: 'WEB' }),
+    }),
   register: (payload: Record<string, unknown>) =>
     apiFetch<{ user: AuthUserDTO; tokens: AuthTokensDTO }>('/auth/register', {
       method: 'POST',
@@ -211,9 +216,28 @@ export const api = {
   leaveGroup: (groupId: string, userId: string) =>
     apiFetch(`/groups/${groupId}/members/${userId}`, { method: 'DELETE' }),
   getStatuses: () => apiFetch<StatusDTO[]>('/statuses'),
-  createStatus: (payload: { caption?: string; backgroundColor?: string }) =>
+  createStatus: (payload: { caption?: string; backgroundColor?: string; mediaKey?: string | null }) =>
     apiFetch('/statuses', { method: 'POST', body: JSON.stringify(payload) }),
   viewStatus: (id: string) => apiFetch(`/statuses/${id}/view`, { method: 'POST' }),
+  deleteStatus: (id: string) => apiFetch(`/statuses/${id}`, { method: 'DELETE' }),
+  getContacts: () =>
+    apiFetch<Array<{ userId: string; username: string; displayName: string; bio: string | null }>>(
+      '/contacts',
+    ),
+  addContact: (contactUserId: string) =>
+    apiFetch('/contacts', { method: 'POST', body: JSON.stringify({ contactUserId }) }),
+  removeContact: (userId: string) => apiFetch(`/contacts/${userId}`, { method: 'DELETE' }),
+  getCalls: () =>
+    apiFetch<{
+      calls: Array<{
+        id: string;
+        conversationId: string;
+        callerId: string;
+        callType: 'VOICE' | 'VIDEO';
+        status: string;
+        startedAt: string;
+      }>;
+    }>('/calls'),
   getBlocks: () => apiFetch<Array<{ userId: string; username: string; displayName: string }>>('/blocks'),
   blockUser: (blockedUserId: string) =>
     apiFetch('/blocks', { method: 'POST', body: JSON.stringify({ blockedUserId }) }),

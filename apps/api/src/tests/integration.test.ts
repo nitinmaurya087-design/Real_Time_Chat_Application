@@ -88,6 +88,14 @@ describe('REALTIME End-to-End API & Socket.IO Integration', () => {
   });
 
   it('passes health and DB readiness checks', async () => {
+    const root = await request(baseUrl).get('/');
+    expect(root.status).toBe(200);
+    expect(root.body.data.service).toBe('realtime-api');
+
+    const notFound = await request(baseUrl).get('/unknown-route');
+    expect(notFound.status).toBe(404);
+    expect(notFound.body.error.code).toBe('NOT_FOUND');
+
     const health = await request(baseUrl).get('/api/v1/health');
     expect(health.status).toBe(200);
     expect(health.body.data.status).toBe('ok');
@@ -358,5 +366,13 @@ describe('REALTIME End-to-End API & Socket.IO Integration', () => {
       .set('Authorization', `Bearer ${tokenA}`)
       .send({ targetUserId: idB, reason: 'Test abuse report' });
     expect(repRes.status).toBe(201);
+
+    // Guest isolated session
+    const guestRes = await request(baseUrl)
+      .post('/api/v1/auth/guest')
+      .send({ deviceName: 'Guest Test Browser', platform: 'WEB' });
+    expect(guestRes.status).toBe(201);
+    expect(guestRes.body.data.user.username.startsWith('guest_')).toBe(true);
+    expect(guestRes.body.data.tokens.accessToken).toBeTruthy();
   });
 });

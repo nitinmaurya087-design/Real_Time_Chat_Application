@@ -3,8 +3,10 @@ import {
   Bell,
   BellOff,
   CircleDot,
+  Contact,
   MessageSquare,
   Moon,
+  Phone,
   Pin,
   Plus,
   Search,
@@ -15,25 +17,28 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
-import type { ConversationDTO, MessageDTO, NotificationDTO, StatusDTO } from '@realtime/contracts';
+import type { ConversationDTO, MessageDTO, NotificationDTO } from '@realtime/contracts';
 import { api, loadSession, saveSession, type StoredSession } from './lib/api';
 import { createRealtimeSocket, type RealtimeSocket } from './lib/socket';
 import { formatTime, getConversationDisplay } from './lib/helpers';
 import { BrandLogo } from './components/BrandLogo';
-import { AuthView } from './components/AuthView';
 import { ChatPanel } from './components/ChatPanel';
 import { NewChatModal } from './components/NewChatModal';
 import { SettingsModal } from './components/SettingsModal';
 import { RightInfoPanel } from './components/RightInfoPanel';
 import { CallModal, type ActiveCallState } from './components/CallModal';
+import { StatusPage } from './components/blocks/StatusPage';
+import { ContactsView } from './components/blocks/ContactsView';
+import { CallsView } from './components/blocks/CallsView';
 
 type InboxFilter = 'ALL' | 'UNREAD' | 'FAVORITES' | 'GROUPS';
 
 export function App() {
   const [session, setSession] = useState<StoredSession | null>(() => loadSession());
+  const [sessionError, setSessionError] = useState<string | null>(null);
   const [darkMode, setDarkMode] = useState(() => localStorage.getItem('rt_theme') === 'dark');
   const [connected, setConnected] = useState(false);
-  const [activeTab, setActiveTab] = useState<'chats' | 'statuses' | 'admin'>('chats');
+  const [activeTab, setActiveTab] = useState<'chats' | 'calls' | 'statuses' | 'contacts' | 'admin'>('chats');
   const [inboxFilter, setInboxFilter] = useState<InboxFilter>('ALL');
 
   const [conversations, setConversations] = useState<ConversationDTO[]>([]);
@@ -52,8 +57,6 @@ export function App() {
   const [activeCall, setActiveCall] = useState<ActiveCallState | null>(null);
   const [forwardMsg, setForwardMsg] = useState<MessageDTO | null>(null);
 
-  const [statuses, setStatuses] = useState<StatusDTO[]>([]);
-  const [statusCaption, setStatusCaption] = useState('');
   const [adminHealth, setAdminHealth] = useState<{
     usersCount: number;
     conversationsCount: number;
@@ -67,6 +70,34 @@ export function App() {
     document.documentElement.classList.toggle('dark', darkMode);
     localStorage.setItem('rt_theme', darkMode ? 'dark' : 'light');
   }, [darkMode]);
+
+  useEffect(() => {
+    if (session) return;
+    let cancelled = false;
+    setSessionError(null);
+    const platformLabel = (navigator.platform || 'Web').trim().slice(0, 60) || 'Web';
+    api
+      .createGuestSession(`${platformLabel} Browser`)
+      .then((data) => {
+        if (cancelled) return;
+        const next: StoredSession = {
+          accessToken: data.tokens.accessToken,
+          refreshToken: data.tokens.refreshToken,
+          deviceId: data.tokens.deviceId,
+          user: data.user,
+        };
+        saveSession(next);
+        setSession(next);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setSessionError(err instanceof Error ? err.message : 'Unable to initialize session');
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [session]);
 
   useEffect(() => {
     if (!session) return;
@@ -248,9 +279,6 @@ export function App() {
   };
 
   useEffect(() => {
-    if (activeTab === 'statuses' && session) {
-      api.getStatuses().then(setStatuses).catch(() => undefined);
-    }
     if (activeTab === 'admin' && session?.user.role === 'ADMIN') {
       api.getAdminHealth().then(setAdminHealth).catch(() => undefined);
     }
@@ -268,27 +296,35 @@ export function App() {
     });
   }, [conversations, inboxFilter, inboxQuery, session]);
 
-  if (!session) {
-    return <AuthView onAuthenticated={setSession} />;
-  }
-
   const activeConv = conversations.find((c) => c.id === activeConvId) ?? null;
+  const currentUserId = session?.user.id ?? '';
+
+  const resetToFreshGuest = async () => {
+    saveSession(null);
+    setConversations([]);
+    setMessagesByConv({});
+    setActiveConvId(null);
+    setSession(null);
+  };
 
   const handleLogout = async () => {
     await api.logout().catch(() => undefined);
-    saveSession(null);
-    setSession(null);
+    await resetToFreshGuest();
   };
 
   const handleLogoutAll = async () => {
     await api.logoutAll().catch(() => undefined);
-    saveSession(null);
-    setSession(null);
+    await resetToFreshGuest();
   };
 
   return (
     <div className="h-screen flex flex-col bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 overflow-hidden">
-      {!connected && (
+      {sessionError && (
+        <div className="bg-red-600 text-white text-xs font-medium px-4 py-1.5 flex items-center justify-center gap-2 shrink-0">
+          <span>{sessionError}</span>
+        </div>
+      )}
+      {!connected && !sessionError && (
         <div className="bg-amber-500 text-white text-xs font-medium px-4 py-1.5 flex items-center justify-center gap-2 shrink-0">
           <WifiOff className="w-3.5 h-3.5" />
           Connecting to REALTIME server... Messages will sync automatically.
@@ -300,11 +336,15 @@ export function App() {
         <aside className="w-16 bg-slate-50 dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col items-center py-4 justify-between shrink-0">
           <div className="flex flex-col items-center gap-4">
             <button
-              onClick={() => setShowSettings(true)}
+              onClick={() => session && setShowSettings(true)}
               className="w-10 h-10 rounded-full bg-gradient-to-br from-sky-500 to-emerald-500 text-white font-bold text-xs flex items-center justify-center shadow"
-              title={`${session.user.profile.displayName} (@${session.user.username})`}
+              title={
+                session
+                  ? `${session.user.profile.displayName} (@${session.user.username})`
+                  : 'Initializing session...'
+              }
             >
-              {session.user.profile.displayName.slice(0, 2).toUpperCase()}
+              {(session?.user.profile.displayName ?? 'RT').slice(0, 2).toUpperCase()}
             </button>
             <button
               onClick={() => setActiveTab('chats')}
@@ -313,9 +353,20 @@ export function App() {
                   ? 'bg-sky-500/15 text-sky-600 dark:text-sky-400'
                   : 'text-slate-500 hover:bg-slate-200/70 dark:hover:bg-slate-800'
               }`}
-              title="Chats"
+              title="Messages"
             >
               <MessageSquare className="w-5 h-5" />
+            </button>
+            <button
+              onClick={() => setActiveTab('calls')}
+              className={`p-2.5 rounded-xl transition ${
+                activeTab === 'calls'
+                  ? 'bg-sky-500/15 text-sky-600 dark:text-sky-400'
+                  : 'text-slate-500 hover:bg-slate-200/70 dark:hover:bg-slate-800'
+              }`}
+              title="Calls"
+            >
+              <Phone className="w-5 h-5" />
             </button>
             <button
               onClick={() => setActiveTab('statuses')}
@@ -324,11 +375,22 @@ export function App() {
                   ? 'bg-sky-500/15 text-sky-600 dark:text-sky-400'
                   : 'text-slate-500 hover:bg-slate-200/70 dark:hover:bg-slate-800'
               }`}
-              title="Statuses"
+              title="Status"
             >
               <CircleDot className="w-5 h-5" />
             </button>
-            {session.user.role === 'ADMIN' && (
+            <button
+              onClick={() => setActiveTab('contacts')}
+              className={`p-2.5 rounded-xl transition ${
+                activeTab === 'contacts'
+                  ? 'bg-sky-500/15 text-sky-600 dark:text-sky-400'
+                  : 'text-slate-500 hover:bg-slate-200/70 dark:hover:bg-slate-800'
+              }`}
+              title="Contacts"
+            >
+              <Contact className="w-5 h-5" />
+            </button>
+            {session?.user.role === 'ADMIN' && (
               <button
                 onClick={() => setActiveTab('admin')}
                 className={`p-2.5 rounded-xl transition ${
@@ -372,49 +434,22 @@ export function App() {
         </aside>
 
         {activeTab === 'statuses' ? (
-          <main className="flex-1 p-6 overflow-y-auto">
-            <div className="max-w-2xl mx-auto space-y-6">
-              <h2 className="text-lg font-bold">24-Hour Status Updates</h2>
-              <form
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  if (!statusCaption.trim()) return;
-                  await api.createStatus({ caption: statusCaption.trim() });
-                  setStatusCaption('');
-                  setStatuses(await api.getStatuses());
-                }}
-                className="flex gap-2"
-              >
-                <input
-                  type="text"
-                  value={statusCaption}
-                  onChange={(e) => setStatusCaption(e.target.value)}
-                  placeholder="Share a 24-hour status update..."
-                  className="flex-1 px-4 py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-sm"
-                />
-                <button
-                  type="submit"
-                  className="px-4 py-2.5 rounded-xl bg-sky-500 text-white text-sm font-medium"
-                >
-                  Post
-                </button>
-              </form>
-              <div className="grid gap-3">
-                {statuses.map((s) => (
-                  <div
-                    key={s.id}
-                    className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
-                  >
-                    <div className="flex justify-between items-center mb-1">
-                      <span className="font-semibold text-sm">{s.displayName}</span>
-                      <span className="text-xs text-slate-400">{formatTime(s.createdAt)}</span>
-                    </div>
-                    <p className="text-sm text-slate-700 dark:text-slate-300">{s.caption}</p>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </main>
+          <StatusPage
+            currentUserId={currentUserId}
+            displayName={session?.user.profile.displayName ?? 'Guest'}
+          />
+        ) : activeTab === 'calls' ? (
+          <CallsView />
+        ) : activeTab === 'contacts' ? (
+          <ContactsView
+            onStartChat={(conv) => {
+              setConversations((prev) =>
+                prev.some((c) => c.id === conv.id) ? prev : [conv, ...prev],
+              );
+              setActiveTab('chats');
+              void selectConversation(conv.id);
+            }}
+          />
         ) : activeTab === 'admin' ? (
           <main className="flex-1 p-6 overflow-y-auto">
             <div className="max-w-3xl mx-auto space-y-4">
@@ -517,7 +552,7 @@ export function App() {
                   </div>
                 ) : (
                   filteredConversations.map((c) => {
-                    const d = getConversationDisplay(c, session.user.id);
+                    const d = getConversationDisplay(c, currentUserId);
                     const isActive = c.id === activeConvId;
                     return (
                       <button
@@ -588,7 +623,7 @@ export function App() {
                 <ChatPanel
                   conversation={activeConv}
                   messages={messagesByConv[activeConv.id] ?? []}
-                  currentUserId={session.user.id}
+                  currentUserId={currentUserId}
                   socket={socketRef.current}
                   typingUsers={typingByConv[activeConv.id] ?? []}
                   loadingMessages={loadingMessages}
@@ -611,7 +646,7 @@ export function App() {
                   }
                   onStartCall={(callType) => {
                     const callId = crypto.randomUUID();
-                    const peerName = getConversationDisplay(activeConv, session.user.id).title;
+                    const peerName = getConversationDisplay(activeConv, currentUserId).title;
                     void api.createCall(activeConv.id, callType).catch(() => undefined);
                     socketRef.current?.emit('call:signal', {
                       conversationId: activeConv.id,
@@ -654,7 +689,7 @@ export function App() {
               <RightInfoPanel
                 conversation={activeConv}
                 messages={messagesByConv[activeConv.id] ?? []}
-                currentUserId={session.user.id}
+                currentUserId={currentUserId}
                 onClose={() => setInfoOpen(false)}
                 onToggleMute={async () => {
                   const updated = await api.updateConversationMeta(activeConv.id, {
@@ -698,7 +733,7 @@ export function App() {
         />
       )}
 
-      {showSettings && (
+      {showSettings && session && (
         <SettingsModal
           user={session.user}
           onClose={() => setShowSettings(false)}
@@ -711,9 +746,8 @@ export function App() {
           onLogoutAll={handleLogoutAll}
           onDeleteAccount={async () => {
             await api.deleteAccount().catch(() => undefined);
-            saveSession(null);
+            await resetToFreshGuest();
             setShowSettings(false);
-            setSession(null);
           }}
         />
       )}
@@ -767,7 +801,7 @@ export function App() {
             </div>
             <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
               {conversations.map((c) => {
-                const d = getConversationDisplay(c, session.user.id);
+                const d = getConversationDisplay(c, currentUserId);
                 return (
                   <button
                     key={c.id}

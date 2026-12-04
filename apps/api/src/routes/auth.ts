@@ -63,6 +63,86 @@ function formatAuthUser(user: {
   };
 }
 
+authRouter.post('/guest', async (req, res, next) => {
+  try {
+    const { deviceName, platform } = z
+      .object({
+        deviceName: z.string().trim().min(1).max(80).default('Guest Browser'),
+        platform: z.enum(['WEB', 'ANDROID', 'OTHER']).default('WEB'),
+      })
+      .parse(req.body ?? {});
+
+    const suffix = crypto.randomBytes(4).toString('hex');
+    const username = `guest_${suffix}`;
+    const displayName = `Guest ${suffix.slice(0, 4).toUpperCase()}`;
+    const passwordHash = await hashPassword(crypto.randomBytes(24).toString('hex'));
+    const expiresAt = new Date(Date.now() + REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000);
+
+    const result = await prisma.$transaction(async (tx) => {
+      const user = await tx.user.create({
+        data: {
+          username,
+          email: null,
+          passwordHash,
+          profile: {
+            create: {
+              displayName,
+              bio: 'Guest session on REALTIME',
+            },
+          },
+        },
+        include: { profile: true },
+      });
+
+      const device = await tx.device.create({
+        data: { userId: user.id, deviceName, platform },
+      });
+
+      const sessionId = crypto.randomUUID();
+      const refreshToken = signRefreshToken({
+        sub: user.id,
+        deviceId: device.id,
+        sessionId,
+      });
+
+      await tx.session.create({
+        data: {
+          id: sessionId,
+          userId: user.id,
+          deviceId: device.id,
+          refreshTokenHash: hashToken(refreshToken),
+          expiresAt,
+        },
+      });
+
+      const accessToken = signAccessToken({
+        sub: user.id,
+        role: user.role,
+        deviceId: device.id,
+        sessionId,
+      });
+
+      return { user, device, accessToken, refreshToken };
+    });
+
+    ok(
+      res,
+      {
+        user: formatAuthUser(result.user),
+        tokens: {
+          accessToken: result.accessToken,
+          refreshToken: result.refreshToken,
+          expiresInSeconds: ACCESS_TOKEN_TTL_SECONDS,
+          deviceId: result.device.id,
+        },
+      },
+      201,
+    );
+  } catch (err) {
+    next(err);
+  }
+});
+
 authRouter.post('/register', async (req, res, next) => {
   try {
     const input = registerSchema.parse(req.body);

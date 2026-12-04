@@ -7,6 +7,7 @@ import type {
   DeviceDTO,
   MessageDTO,
   PublicUserDTO,
+  StatusDTO,
 } from '@realtime/contracts';
 
 const API_BASE = process.env.EXPO_PUBLIC_API_URL ?? 'http://10.0.2.2:4000/api/v1';
@@ -77,6 +78,11 @@ async function mobileFetch<T>(path: string, options: RequestInit = {}, retry = t
 }
 
 export const mobileApi = {
+  createGuestSession: (deviceName: string) =>
+    mobileFetch<{ user: AuthUserDTO; tokens: AuthTokensDTO }>('/auth/guest', {
+      method: 'POST',
+      body: JSON.stringify({ deviceName, platform: 'ANDROID' }),
+    }),
   register: (payload: Record<string, unknown>) =>
     mobileFetch<{ user: AuthUserDTO; tokens: AuthTokensDTO }>('/auth/register', {
       method: 'POST',
@@ -126,4 +132,12 @@ export const mobileApi = {
   blockUser: (blockedUserId: string) =>
     mobileFetch('/blocks', { method: 'POST', body: JSON.stringify({ blockedUserId }) }),
   deleteAccount: () => mobileFetch('/auth/account', { method: 'DELETE' }),
+  getStatuses: () => mobileFetch<StatusDTO[]>('/statuses'),
+  createStatus: (payload: { caption?: string; backgroundColor?: string }) =>
+    mobileFetch('/statuses', { method: 'POST', body: JSON.stringify(payload) }),
+  viewStatus: (id: string) => mobileFetch(`/statuses/${id}/view`, { method: 'POST' }),
+  getCalls: () =>
+    mobileFetch<{
+      calls: Array<{ id: string; callType: 'VOICE' | 'VIDEO'; status: string; startedAt: string }>;
+    }>('/calls'),
 };

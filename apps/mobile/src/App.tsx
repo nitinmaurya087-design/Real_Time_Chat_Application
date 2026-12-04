@@ -22,6 +22,7 @@ import type {
   MessageDTO,
   PublicUserDTO,
   ServerToClientEvents,
+  StatusDTO,
 } from '@realtime/contracts';
 import {
   SOCKET_URL,
@@ -51,6 +52,13 @@ export default function App() {
   const [authError, setAuthError] = useState<string | null>(null);
 
   const [connected, setConnected] = useState(false);
+  const [mainTab, setMainTab] = useState<'chats' | 'status' | 'calls'>('chats');
+  const [statuses, setStatuses] = useState<StatusDTO[]>([]);
+  const [statusCaption, setStatusCaption] = useState('');
+  const [viewingStatus, setViewingStatus] = useState<StatusDTO | null>(null);
+  const [calls, setCalls] = useState<
+    Array<{ id: string; callType: 'VOICE' | 'VIDEO'; status: string; startedAt: string }>
+  >([]);
   const [conversations, setConversations] = useState<ConversationDTO[]>([]);
   const [filter, setFilter] = useState<'ALL' | 'UNREAD' | 'GROUPS'>('ALL');
   const [activeConv, setActiveConv] = useState<ConversationDTO | null>(null);
@@ -87,7 +95,23 @@ export default function App() {
 
   useEffect(() => {
     loadMobileSession()
-      .then((s) => setSession(s))
+      .then(async (s) => {
+        if (s) {
+          setSession(s);
+          return;
+        }
+        const res = await mobileApi.createGuestSession(`Android (${Platform.OS})`).catch(() => null);
+        if (res) {
+          const guest: MobileSession = {
+            accessToken: res.tokens.accessToken,
+            refreshToken: res.tokens.refreshToken,
+            deviceId: res.tokens.deviceId,
+            user: res.user,
+          };
+          await saveMobileSession(guest);
+          setSession(guest);
+        }
+      })
       .finally(() => setBooting(false));
   }, []);
 
@@ -684,7 +708,7 @@ export default function App() {
       </View>
 
       <FlatList
-        data={filteredConversations}
+        data={mainTab === 'chats' ? filteredConversations : []}
         keyExtractor={(c) => c.id}
         renderItem={({ item }) => {
           const other = item.members.find((m) => m.userId !== session.user.id);
@@ -723,6 +747,126 @@ export default function App() {
           );
         }}
       />
+
+      {mainTab === 'status' && (
+        <View style={{ flex: 1, padding: 14 }}>
+          <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
+            <TextInput
+              style={[styles.input, { flex: 1, backgroundColor: theme.card, borderColor: theme.border, color: theme.text, marginBottom: 0 }]}
+              placeholder="Share a 24h status update..."
+              placeholderTextColor={theme.subtext}
+              value={statusCaption}
+              onChangeText={setStatusCaption}
+            />
+            <TouchableOpacity
+              style={styles.sendBtn}
+              onPress={async () => {
+                if (!statusCaption.trim()) return;
+                await mobileApi.createStatus({ caption: statusCaption.trim() });
+                setStatusCaption('');
+                setStatuses(await mobileApi.getStatuses());
+              }}
+            >
+              <Text style={{ color: '#fff', fontWeight: '700' }}>Post</Text>
+            </TouchableOpacity>
+          </View>
+
+          {viewingStatus && (
+            <TouchableOpacity
+              onPress={() => setViewingStatus(null)}
+              style={[styles.cardBox, { backgroundColor: viewingStatus.backgroundColor ?? '#0EA5E9', marginBottom: 12, padding: 20 }]}
+            >
+              <Text style={{ color: '#fff', fontWeight: '700', marginBottom: 6 }}>
+                {viewingStatus.displayName} • {formatShortTime(viewingStatus.createdAt)}
+              </Text>
+              <Text style={{ color: '#fff', fontSize: 18, fontWeight: '600' }}>
+                {viewingStatus.caption}
+              </Text>
+              <Text style={{ color: '#ffffffaa', fontSize: 11, marginTop: 8 }}>Tap to close</Text>
+            </TouchableOpacity>
+          )}
+
+          <FlatList
+            data={statuses}
+            keyExtractor={(s) => s.id}
+            renderItem={({ item }) => (
+              <TouchableOpacity
+                style={[styles.convRow, { backgroundColor: theme.card, borderBottomColor: theme.border }]}
+                onPress={() => {
+                  setViewingStatus(item);
+                  void mobileApi.viewStatus(item.id).catch(() => undefined);
+                }}
+              >
+                <View style={[styles.avatar, { borderWidth: 2, borderColor: item.viewedByMe ? '#94A3B8' : '#10B981' }]}>
+                  <Text style={styles.avatarText}>{item.displayName.slice(0, 2).toUpperCase()}</Text>
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.convTitle, { color: theme.text }]}>{item.displayName}</Text>
+                  <Text style={[styles.convSub, { color: theme.subtext }]} numberOfLines={1}>
+                    {item.caption ?? 'Media status'} • {formatShortTime(item.createdAt)}
+                  </Text>
+                </View>
+              </TouchableOpacity>
+            )}
+          />
+        </View>
+      )}
+
+      {mainTab === 'calls' && (
+        <FlatList
+          data={calls}
+          keyExtractor={(c) => c.id}
+          ListEmptyComponent={
+            <Text style={{ textAlign: 'center', color: theme.subtext, marginTop: 40 }}>
+              No recent calls.
+            </Text>
+          }
+          renderItem={({ item }) => (
+            <View style={[styles.convRow, { backgroundColor: theme.card, borderBottomColor: theme.border }]}>
+              <Text style={[styles.convTitle, { color: theme.text }]}>
+                {item.callType} Call • {item.status}
+              </Text>
+              <Text style={{ color: theme.subtext, fontSize: 12, marginLeft: 'auto' }}>
+                {formatShortTime(item.startedAt)}
+              </Text>
+            </View>
+          )}
+        />
+      )}
+
+      {/* Bottom Tab Bar */}
+      <View style={[styles.bottomTabs, { backgroundColor: theme.card, borderTopColor: theme.border }]}>
+        <TouchableOpacity
+          onPress={() => setMainTab('chats')}
+          style={styles.bottomTabBtn}
+        >
+          <Text style={{ fontWeight: '700', color: mainTab === 'chats' ? '#0EA5E9' : theme.subtext }}>
+            Chats
+          </Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          onPress={() => {
+            setMainTab('status');
+            mobileApi.getStatuses().then(setStatuses).catch(() => undefined);
+          }}
+          style={styles.bottomTabBtn}
+        >
+          <Text style={{ fontWeight: '700', color: mainTab === 'status' ? '#0EA5E9' : theme.subtext }}>
+            Status
+          </Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          onPress={() => {
+            setMainTab('calls');
+            mobileApi.getCalls().then((r) => setCalls(r.calls)).catch(() => undefined);
+          }}
+          style={styles.bottomTabBtn}
+        >
+          <Text style={{ fontWeight: '700', color: mainTab === 'calls' ? '#0EA5E9' : theme.subtext }}>
+            Calls
+          </Text>
+        </TouchableOpacity>
+      </View>
     </SafeAreaView>
   );
 }
@@ -833,4 +977,14 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   cardBox: { padding: 14, borderRadius: 12, borderWidth: 1 },
+  bottomTabs: {
+    flexDirection: 'row',
+    borderTopWidth: 1,
+    paddingVertical: 10,
+  },
+  bottomTabBtn: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 });

@@ -16,7 +16,6 @@ import {
   Search,
   Send,
   Smile,
-  Square,
   Trash2,
   Video,
   X,
@@ -31,6 +30,7 @@ import {
   isSameDay,
 } from '../lib/helpers';
 import type { RealtimeSocket } from '../lib/socket';
+import { VoiceRecorder } from './blocks/VoiceRecorder';
 
 const QUICK_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏', '🔥', '🎉', '👏', '✅', '🚀', '💯'];
 
@@ -83,8 +83,6 @@ export function ChatPanel({
   const bottomRef = useRef<HTMLDivElement>(null);
   const mediaInputRef = useRef<HTMLInputElement>(null);
   const docInputRef = useRef<HTMLInputElement>(null);
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const audioChunksRef = useRef<Blob[]>([]);
   const typingTimeoutRef = useRef<number | null>(null);
 
   const display = getConversationDisplay(conversation, currentUserId);
@@ -217,40 +215,6 @@ export function ChatPanel({
       setErrorBanner(err instanceof Error ? err.message : 'Upload failed');
     } finally {
       setUploadProgress(null);
-    }
-  };
-
-  const toggleVoiceRecording = async () => {
-    if (recording && mediaRecorderRef.current) {
-      mediaRecorderRef.current.stop();
-      setRecording(false);
-      return;
-    }
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const recorder = new MediaRecorder(stream);
-      audioChunksRef.current = [];
-      const startedAt = Date.now();
-      recorder.ondataavailable = (ev) => {
-        if (ev.data.size > 0) audioChunksRef.current.push(ev.data);
-      };
-      recorder.onstop = async () => {
-        stream.getTracks().forEach((t) => t.stop());
-        const blob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
-        const file = new File([blob], `voice-${Date.now()}.webm`, { type: 'audio/webm' });
-        setUploadProgress(50);
-        try {
-          const uploaded = await api.uploadMedia(file, Date.now() - startedAt);
-          await sendMessage('Voice message', 'VOICE', [uploaded.id]);
-        } finally {
-          setUploadProgress(null);
-        }
-      };
-      mediaRecorderRef.current = recorder;
-      recorder.start();
-      setRecording(true);
-    } catch {
-      setErrorBanner('Microphone permission denied or unavailable');
     }
   };
 
@@ -682,91 +646,97 @@ export function ChatPanel({
         </div>
       )}
 
-      {/* Composer */}
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (pendingFile) void sendPendingFile();
-          else if (text.trim()) void sendMessage(text.trim());
-        }}
-        className="px-3 py-2.5 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 flex items-end gap-2 shrink-0"
-      >
-        <input
-          ref={mediaInputRef}
-          type="file"
-          accept="image/*,video/*"
-          className="hidden"
-          onChange={handleFileSelected}
-        />
-        <input
-          ref={docInputRef}
-          type="file"
-          accept=".pdf,.txt,audio/*"
-          className="hidden"
-          onChange={handleFileSelected}
-        />
-
-        <button
-          type="button"
-          onClick={() => {
-            setShowEmojiPicker(!showEmojiPicker);
-            setShowAttachMenu(false);
+      {/* Composer or Voice Recorder */}
+      {recording ? (
+        <VoiceRecorder
+          onCancel={() => setRecording(false)}
+          onVoiceReady={async (attachmentId) => {
+            await sendMessage('Voice message', 'VOICE', [attachmentId]);
+            setRecording(false);
           }}
-          className="p-2.5 rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
-          title="Emoji"
+        />
+      ) : (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (pendingFile) void sendPendingFile();
+            else if (text.trim()) void sendMessage(text.trim());
+          }}
+          className="px-3 py-2.5 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 flex items-end gap-2 shrink-0"
         >
-          <Smile className="w-5 h-5" />
-        </button>
+          <input
+            ref={mediaInputRef}
+            type="file"
+            accept="image/*,video/*"
+            className="hidden"
+            onChange={handleFileSelected}
+          />
+          <input
+            ref={docInputRef}
+            type="file"
+            accept=".pdf,.txt,audio/*"
+            className="hidden"
+            onChange={handleFileSelected}
+          />
 
-        <button
-          type="button"
-          onClick={() => {
-            setShowAttachMenu(!showAttachMenu);
-            setShowEmojiPicker(false);
-          }}
-          className="p-2.5 rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
-          title="Attach"
-        >
-          <Paperclip className="w-5 h-5" />
-        </button>
-
-        <textarea
-          rows={1}
-          value={text}
-          onChange={(e) => handleTyping(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey) {
-              e.preventDefault();
-              if (text.trim()) void sendMessage(text.trim());
-            }
-          }}
-          placeholder="Type a message (Enter to send, Shift+Enter for new line)..."
-          className="flex-1 max-h-28 resize-none px-4 py-2.5 rounded-2xl bg-slate-100 dark:bg-slate-800 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-sky-500"
-        />
-
-        {text.trim() || pendingFile ? (
-          <button
-            type="submit"
-            className="p-2.5 rounded-full bg-gradient-to-r from-sky-500 to-emerald-500 text-white shadow-sm hover:opacity-95 transition"
-            aria-label="Send message"
-          >
-            <Send className="w-4 h-4" />
-          </button>
-        ) : (
           <button
             type="button"
-            onClick={toggleVoiceRecording}
-            className={`p-2.5 rounded-full transition ${
-              recording
-                ? 'bg-red-500 text-white animate-pulse'
-                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-            }`}
-            title={recording ? 'Stop recording' : 'Record voice note'}
+            onClick={() => {
+              setShowEmojiPicker(!showEmojiPicker);
+              setShowAttachMenu(false);
+            }}
+            className="p-2.5 rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+            title="Emoji"
           >
-            {recording ? <Square className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+            <Smile className="w-5 h-5" />
           </button>
-        )}
-      </form>
+
+          <button
+            type="button"
+            onClick={() => {
+              setShowAttachMenu(!showAttachMenu);
+              setShowEmojiPicker(false);
+            }}
+            className="p-2.5 rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+            title="Attach"
+          >
+            <Paperclip className="w-5 h-5" />
+          </button>
+
+          <textarea
+            rows={1}
+            value={text}
+            onChange={(e) => handleTyping(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                if (text.trim()) void sendMessage(text.trim());
+              }
+            }}
+            placeholder="Type a message (Enter to send, Shift+Enter for new line)..."
+            className="flex-1 max-h-28 resize-none px-4 py-2.5 rounded-2xl bg-slate-100 dark:bg-slate-800 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-sky-500"
+          />
+
+          {text.trim() || pendingFile ? (
+            <button
+              type="submit"
+              className="p-2.5 rounded-full bg-gradient-to-r from-sky-500 to-emerald-500 text-white shadow-sm hover:opacity-95 transition"
+              aria-label="Send message"
+            >
+              <Send className="w-4 h-4" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setRecording(true)}
+              className="p-2.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition"
+              title="Record voice note"
+            >
+              <Mic className="w-4 h-4" />
+            </button>
+          )}
+        </form>
+      )}
     </div>
   );
 }

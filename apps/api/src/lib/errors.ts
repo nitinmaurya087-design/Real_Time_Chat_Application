@@ -26,11 +26,13 @@ export function errorHandler(err: unknown, _req: Request, res: Response, _next: 
   }
 
   if (err instanceof ZodError) {
+    const firstIssue = err.issues[0];
+    const fieldLabel = firstIssue?.path?.length ? `${firstIssue.path.join('.')}: ` : '';
     return res.status(400).json({
       success: false,
       error: {
         code: 'VALIDATION_ERROR',
-        message: 'Invalid request payload',
+        message: firstIssue ? `${fieldLabel}${firstIssue.message}` : 'Invalid request payload',
         details: err.flatten(),
       },
     });

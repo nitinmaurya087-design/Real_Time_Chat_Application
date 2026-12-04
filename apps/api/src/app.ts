@@ -27,6 +27,19 @@ export function createApp() {
   app.set('trust proxy', 1);
   const allowedOrigins = getAllowedOrigins();
 
+  app.get('/', (_req, res) => {
+    res.status(200).json({
+      success: true,
+      data: {
+        service: 'realtime-api',
+        status: 'ok',
+        version: 'v1',
+        health: '/health',
+        ready: '/api/v1/ready',
+      },
+    });
+  });
+
   app.get('/health', (_req, res) => {
     res.status(200).json({
       success: true,
@@ -101,6 +114,15 @@ export function createApp() {
   v1.use('/admin', adminRouter);
 
   app.use('/api/v1', v1);
+  app.use((req, res) => {
+    res.status(404).json({
+      success: false,
+      error: {
+        code: 'NOT_FOUND',
+        message: `Route ${req.method} ${req.path} not found`,
+      },
+    });
+  });
   app.use(errorHandler);
 
   return app;
