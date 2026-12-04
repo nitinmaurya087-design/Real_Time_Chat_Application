@@ -64,6 +64,24 @@ export function createApp() {
         legacyHeaders: false,
       }),
     );
+    app.use(
+      '/api/v1/media',
+      rateLimit({
+        windowMs: 15 * 60 * 1000,
+        max: 120,
+        standardHeaders: true,
+        legacyHeaders: false,
+      }),
+    );
+    app.use(
+      '/api/v1/conversations',
+      rateLimit({
+        windowMs: 60 * 1000,
+        max: 180,
+        standardHeaders: true,
+        legacyHeaders: false,
+      }),
+    );
   }
 
   const v1 = express.Router();

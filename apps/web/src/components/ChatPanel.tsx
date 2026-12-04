@@ -5,6 +5,7 @@ import {
   Check,
   CheckCheck,
   FileText,
+  Forward,
   Image as ImageIcon,
   Info,
   Mic,
@@ -45,6 +46,8 @@ export function ChatPanel({
   onBack,
   onOptimisticSend,
   onMessageUpdated,
+  onStartCall,
+  onForwardMessage,
 }: {
   conversation: ConversationDTO;
   messages: MessageDTO[];
@@ -57,6 +60,8 @@ export function ChatPanel({
   onBack: () => void;
   onOptimisticSend: (msg: MessageDTO) => void;
   onMessageUpdated: (msg: MessageDTO) => void;
+  onStartCall: (callType: 'VOICE' | 'VIDEO') => void;
+  onForwardMessage: (msg: MessageDTO) => void;
 }) {
   const [text, setText] = useState('');
   const [replyTo, setReplyTo] = useState<MessageDTO | null>(null);
@@ -317,28 +322,14 @@ export function ChatPanel({
             <Search className="w-4 h-4" />
           </button>
           <button
-            onClick={() =>
-              socket?.emit('call:signal', {
-                conversationId: conversation.id,
-                callId: crypto.randomUUID(),
-                callType: 'VOICE',
-                signalType: 'RINGING',
-              })
-            }
+            onClick={() => onStartCall('VOICE')}
             className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
             title="Voice call"
           >
             <Phone className="w-4 h-4" />
           </button>
           <button
-            onClick={() =>
-              socket?.emit('call:signal', {
-                conversationId: conversation.id,
-                callId: crypto.randomUUID(),
-                callType: 'VIDEO',
-                signalType: 'RINGING',
-              })
-            }
+            onClick={() => onStartCall('VIDEO')}
             className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
             title="Video call"
           >
@@ -512,6 +503,13 @@ export function ChatPanel({
                       <div className="hidden group-hover:flex items-center gap-1 absolute -top-3.5 right-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-full px-2 py-0.5 shadow text-slate-600 dark:text-slate-300 z-10">
                         <button onClick={() => setReplyTo(m)} title="Reply" className="p-0.5 hover:text-sky-500">
                           <Reply className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          onClick={() => onForwardMessage(m)}
+                          title="Forward"
+                          className="p-0.5 hover:text-sky-500"
+                        >
+                          <Forward className="w-3.5 h-3.5" />
                         </button>
                         <button
                           onClick={() => api.toggleReaction(m.id, '👍').then(onMessageUpdated)}

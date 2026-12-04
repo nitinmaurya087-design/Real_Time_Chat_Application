@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Bell,
   BellOff,
   CircleDot,
   MessageSquare,
@@ -12,8 +13,9 @@ import {
   Sun,
   Users,
   WifiOff,
+  X,
 } from 'lucide-react';
-import type { ConversationDTO, MessageDTO, StatusDTO } from '@realtime/contracts';
+import type { ConversationDTO, MessageDTO, NotificationDTO, StatusDTO } from '@realtime/contracts';
 import { api, loadSession, saveSession, type StoredSession } from './lib/api';
 import { createRealtimeSocket, type RealtimeSocket } from './lib/socket';
 import { formatTime, getConversationDisplay } from './lib/helpers';
@@ -23,6 +25,7 @@ import { ChatPanel } from './components/ChatPanel';
 import { NewChatModal } from './components/NewChatModal';
 import { SettingsModal } from './components/SettingsModal';
 import { RightInfoPanel } from './components/RightInfoPanel';
+import { CallModal, type ActiveCallState } from './components/CallModal';
 
 type InboxFilter = 'ALL' | 'UNREAD' | 'FAVORITES' | 'GROUPS';
 
@@ -44,6 +47,10 @@ export function App() {
 
   const [showNewChat, setShowNewChat] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [showNotifications, setShowNotifications] = useState(false);
+  const [notifications, setNotifications] = useState<NotificationDTO[]>([]);
+  const [activeCall, setActiveCall] = useState<ActiveCallState | null>(null);
+  const [forwardMsg, setForwardMsg] = useState<MessageDTO | null>(null);
 
   const [statuses, setStatuses] = useState<StatusDTO[]>([]);
   const [statusCaption, setStatusCaption] = useState('');
@@ -203,6 +210,19 @@ export function App() {
       });
     });
 
+    socket.on('call:signal', (sig) => {
+      if (sig.signalType === 'RINGING' && sig.fromUserId !== session.user.id) {
+        setActiveCall({
+          callId: sig.callId,
+          conversationId: sig.conversationId,
+          peerName: 'Incoming Call',
+          callType: sig.callType,
+          direction: 'incoming',
+          status: 'ringing',
+        });
+      }
+    });
+
     return () => {
       cancelled = true;
       socket.disconnect();
@@ -324,6 +344,16 @@ export function App() {
           </div>
 
           <div className="flex flex-col items-center gap-3">
+            <button
+              onClick={() => {
+                setShowNotifications((v) => !v);
+                api.getNotifications().then((r) => setNotifications(r.notifications)).catch(() => undefined);
+              }}
+              className="p-2.5 rounded-xl text-slate-500 hover:bg-slate-200/70 dark:hover:bg-slate-800"
+              title="Notifications"
+            >
+              <Bell className="w-5 h-5" />
+            </button>
             <button
               onClick={() => setDarkMode(!darkMode)}
               className="p-2.5 rounded-xl text-slate-500 hover:bg-slate-200/70 dark:hover:bg-slate-800"
@@ -579,6 +609,26 @@ export function App() {
                       ),
                     }))
                   }
+                  onStartCall={(callType) => {
+                    const callId = crypto.randomUUID();
+                    const peerName = getConversationDisplay(activeConv, session.user.id).title;
+                    void api.createCall(activeConv.id, callType).catch(() => undefined);
+                    socketRef.current?.emit('call:signal', {
+                      conversationId: activeConv.id,
+                      callId,
+                      callType,
+                      signalType: 'RINGING',
+                    });
+                    setActiveCall({
+                      callId,
+                      conversationId: activeConv.id,
+                      peerName,
+                      callType,
+                      direction: 'outgoing',
+                      status: 'ringing',
+                    });
+                  }}
+                  onForwardMessage={(msg) => setForwardMsg(msg)}
                 />
               ) : (
                 <div className="flex-1 flex flex-col items-center justify-center text-center p-8 bg-slate-50 dark:bg-slate-950">
@@ -659,6 +709,93 @@ export function App() {
           }}
           onLogout={handleLogout}
           onLogoutAll={handleLogoutAll}
+          onDeleteAccount={async () => {
+            await api.deleteAccount().catch(() => undefined);
+            saveSession(null);
+            setShowSettings(false);
+            setSession(null);
+          }}
+        />
+      )}
+
+      {showNotifications && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+          <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden">
+            <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-200 dark:border-slate-800">
+              <h3 className="font-semibold text-sm">Notifications</h3>
+              <button onClick={() => setShowNotifications(false)}>
+                <X className="w-4 h-4 text-slate-500" />
+              </button>
+            </div>
+            <div className="max-h-80 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+              {notifications.length === 0 ? (
+                <p className="p-6 text-center text-xs text-slate-500">No notifications yet.</p>
+              ) : (
+                notifications.map((n) => (
+                  <button
+                    key={n.id}
+                    onClick={async () => {
+                      await api.markNotificationRead(n.id);
+                      setNotifications((prev) =>
+                        prev.map((x) =>
+                          x.id === n.id ? { ...x, readAt: new Date().toISOString() } : x,
+                        ),
+                      );
+                    }}
+                    className={`w-full text-left px-4 py-3 text-xs ${
+                      n.readAt ? 'opacity-60' : 'bg-sky-50/50 dark:bg-sky-950/20'
+                    }`}
+                  >
+                    <p className="font-semibold">{n.title}</p>
+                    <p className="text-slate-500 mt-0.5">{n.body}</p>
+                  </button>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {forwardMsg && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+          <div className="w-full max-w-sm bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden">
+            <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-200 dark:border-slate-800">
+              <h3 className="font-semibold text-sm">Forward message to...</h3>
+              <button onClick={() => setForwardMsg(null)}>
+                <X className="w-4 h-4 text-slate-500" />
+              </button>
+            </div>
+            <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+              {conversations.map((c) => {
+                const d = getConversationDisplay(c, session.user.id);
+                return (
+                  <button
+                    key={c.id}
+                    onClick={async () => {
+                      await api.sendMessageRest(c.id, {
+                        clientMessageId: crypto.randomUUID(),
+                        type: forwardMsg.type,
+                        body: forwardMsg.body,
+                        forwardedFromId: forwardMsg.id,
+                      });
+                      setForwardMsg(null);
+                    }}
+                    className="w-full text-left px-4 py-3 text-sm hover:bg-slate-50 dark:hover:bg-slate-800"
+                  >
+                    {d.title}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {activeCall && (
+        <CallModal
+          call={activeCall}
+          socket={socketRef.current}
+          onClose={() => setActiveCall(null)}
         />
       )}
     </div>

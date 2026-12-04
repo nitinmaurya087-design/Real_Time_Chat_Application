@@ -135,6 +135,17 @@ export const api = {
     }),
   logout: () => apiFetch('/auth/logout', { method: 'POST' }),
   logoutAll: () => apiFetch('/auth/logout-all', { method: 'POST' }),
+  forgotPassword: (email: string) =>
+    apiFetch<{ message: string; providerConfigured: boolean }>('/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    }),
+  resetPassword: (token: string, newPassword: string) =>
+    apiFetch('/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify({ token, newPassword }),
+    }),
+  deleteAccount: () => apiFetch('/auth/account', { method: 'DELETE' }),
   getMe: () => apiFetch<AuthUserDTO>('/users/me'),
   updateProfile: (payload: Partial<UserProfileDTO>) =>
     apiFetch<UserProfileDTO>('/users/me', {
@@ -193,6 +204,12 @@ export const api = {
   getDevices: () => apiFetch<DeviceDTO[]>('/devices'),
   revokeDevice: (id: string) => apiFetch(`/devices/${id}`, { method: 'DELETE' }),
   getNotifications: () => apiFetch<{ notifications: NotificationDTO[] }>('/notifications'),
+  markNotificationRead: (id: string) =>
+    apiFetch(`/notifications/${id}/read`, { method: 'POST' }),
+  createCall: (conversationId: string, callType: 'VOICE' | 'VIDEO') =>
+    apiFetch('/calls', { method: 'POST', body: JSON.stringify({ conversationId, callType }) }),
+  leaveGroup: (groupId: string, userId: string) =>
+    apiFetch(`/groups/${groupId}/members/${userId}`, { method: 'DELETE' }),
   getStatuses: () => apiFetch<StatusDTO[]>('/statuses'),
   createStatus: (payload: { caption?: string; backgroundColor?: string }) =>
     apiFetch('/statuses', { method: 'POST', body: JSON.stringify(payload) }),

@@ -291,4 +291,72 @@ describe('REALTIME End-to-End API & Socket.IO Integration', () => {
       .set('Authorization', `Bearer ${tokenC}`);
     expect(dlForbidden.status).toBe(403);
   });
+
+  it('supports 24h statuses, call history, blocking, reporting, and message edit/reactions/delete', async () => {
+    // Statuses
+    const stRes = await request(baseUrl)
+      .post('/api/v1/statuses')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ caption: 'Hello Status 24h!' });
+    expect(stRes.status).toBe(201);
+    const statusId = stRes.body.data.id;
+
+    const stList = await request(baseUrl)
+      .get('/api/v1/statuses')
+      .set('Authorization', `Bearer ${tokenB}`);
+    expect(stList.status).toBe(200);
+    expect(stList.body.data.some((s: { id: string }) => s.id === statusId)).toBe(true);
+
+    const viewRes = await request(baseUrl)
+      .post(`/api/v1/statuses/${statusId}/view`)
+      .set('Authorization', `Bearer ${tokenB}`);
+    expect(viewRes.status).toBe(200);
+
+    // Calls
+    const callRes = await request(baseUrl)
+      .post('/api/v1/calls')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ conversationId, callType: 'VOICE' });
+    expect(callRes.status).toBe(201);
+
+    const callsList = await request(baseUrl)
+      .get('/api/v1/calls')
+      .set('Authorization', `Bearer ${tokenB}`);
+    expect(callsList.status).toBe(200);
+    expect(callsList.body.data.calls.length).toBeGreaterThanOrEqual(1);
+
+    // Edit, reaction, delete
+    const msgRes = await request(baseUrl)
+      .post(`/api/v1/conversations/${conversationId}/messages`)
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ clientMessageId: `ed-${crypto.randomUUID()}`, type: 'TEXT', body: 'Initial' });
+    const msgId = msgRes.body.data.message.id;
+
+    const editRes = await request(baseUrl)
+      .patch(`/api/v1/messages/${msgId}`)
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ body: 'Updated body' });
+    expect(editRes.status).toBe(200);
+    expect(editRes.body.data.body).toBe('Updated body');
+
+    const reactRes = await request(baseUrl)
+      .post(`/api/v1/messages/${msgId}/reactions`)
+      .set('Authorization', `Bearer ${tokenB}`)
+      .send({ emoji: '❤️' });
+    expect(reactRes.status).toBe(200);
+    expect(reactRes.body.data.reactions.length).toBe(1);
+
+    const delRes = await request(baseUrl)
+      .delete(`/api/v1/messages/${msgId}?scope=everyone`)
+      .set('Authorization', `Bearer ${tokenA}`);
+    expect(delRes.status).toBe(200);
+    expect(delRes.body.data.deletedForEveryoneAt).toBeTruthy();
+
+    // Report
+    const repRes = await request(baseUrl)
+      .post('/api/v1/reports')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ targetUserId: idB, reason: 'Test abuse report' });
+    expect(repRes.status).toBe(201);
+  });
 });

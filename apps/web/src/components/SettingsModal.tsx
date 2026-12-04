@@ -9,12 +9,14 @@ export function SettingsModal({
   onProfileUpdated,
   onLogout,
   onLogoutAll,
+  onDeleteAccount,
 }: {
   user: AuthUserDTO;
   onClose: () => void;
   onProfileUpdated: (user: AuthUserDTO) => void;
   onLogout: () => void;
   onLogoutAll: () => void;
+  onDeleteAccount: () => void;
 }) {
   const [displayName, setDisplayName] = useState(user.profile.displayName);
   const [bio, setBio] = useState(user.profile.bio ?? '');
@@ -178,6 +180,16 @@ export function SettingsModal({
               Log Out All Devices
             </button>
           </div>
+          <button
+            onClick={() => {
+              if (window.confirm('Permanently delete your account? This cannot be undone.')) {
+                onDeleteAccount();
+              }
+            }}
+            className="w-full py-2 rounded-lg border border-red-300 dark:border-red-900 text-red-600 dark:text-red-400 text-xs font-medium hover:bg-red-50 dark:hover:bg-red-950/40"
+          >
+            Delete Account
+          </button>
         </div>
       </div>
     </div>

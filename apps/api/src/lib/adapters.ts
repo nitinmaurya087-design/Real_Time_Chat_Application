@@ -76,4 +76,18 @@ class LocalStorageProvider implements StorageProvider {
 
 export const emailProvider: EmailProvider = new DevConsoleEmailProvider();
 export const pushProvider: PushProvider = new UnconfiguredPushProvider();
-export const storageProvider: StorageProvider = new LocalStorageProvider(env.STORAGE_LOCAL_DIR);
+
+function createStorageProvider(): StorageProvider {
+  if (env.STORAGE_PROVIDER === 's3') {
+    if (!process.env.STORAGE_BUCKET || !process.env.STORAGE_ACCESS_KEY || !process.env.STORAGE_SECRET_KEY) {
+      throw new Error(
+        'STORAGE_PROVIDER=s3 requires STORAGE_BUCKET, STORAGE_ACCESS_KEY, and STORAGE_SECRET_KEY',
+      );
+    }
+    // S3/R2 adapter interface ready; @aws-sdk/client-s3 can be plugged in when cloud credentials are supplied
+    throw new Error('S3/R2 storage requires @aws-sdk/client-s3 and valid cloud bucket credentials');
+  }
+  return new LocalStorageProvider(env.STORAGE_LOCAL_DIR);
+}
+
+export const storageProvider: StorageProvider = createStorageProvider();

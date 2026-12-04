@@ -59,6 +59,11 @@ export default function App() {
   const [messages, setMessages] = useState<MessageDTO[]>([]);
   const [draft, setDraft] = useState('');
   const [replyTo, setReplyTo] = useState<MessageDTO | null>(null);
+  const [selectedMsg, setSelectedMsg] = useState<MessageDTO | null>(null);
+  const [editingMsg, setEditingMsg] = useState<MessageDTO | null>(null);
+  const [showNewGroup, setShowNewGroup] = useState(false);
+  const [groupTitle, setGroupTitle] = useState('');
+  const [groupMemberIds, setGroupMemberIds] = useState<string[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<PublicUserDTO[]>([]);
   const [typing, setTyping] = useState(false);
@@ -195,8 +200,17 @@ export default function App() {
     }
   };
 
-  const sendMessage = () => {
+  const sendMessage = async () => {
     if (!activeConv || !draft.trim() || !session) return;
+    if (editingMsg) {
+      const updated = await mobileApi.editMessage(editingMsg.id, draft.trim()).catch(() => null);
+      if (updated) {
+        setMessages((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
+      }
+      setEditingMsg(null);
+      setDraft('');
+      return;
+    }
     const clientMessageId = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
     const body = draft.trim();
     const currentReply = replyTo;
@@ -442,7 +456,7 @@ export default function App() {
 
               return (
                 <TouchableOpacity
-                  onLongPress={() => setReplyTo(item)}
+                  onLongPress={() => setSelectedMsg(item)}
                   activeOpacity={0.85}
                   style={[
                     styles.bubble,
@@ -461,6 +475,11 @@ export default function App() {
                     {item.deletedForEveryoneAt ? 'This message was deleted' : (item.body ?? 'Attachment')}
                   </Text>
                   <View style={styles.metaRow}>
+                    {item.reactions.length > 0 && (
+                      <Text style={{ fontSize: 12, marginRight: 6 }}>
+                        {item.reactions.map((r) => r.emoji).join(' ')}
+                      </Text>
+                    )}
                     <Text style={{ fontSize: 10, color: theme.subtext }}>
                       {formatShortTime(item.createdAt)}
                     </Text>
@@ -474,6 +493,53 @@ export default function App() {
               );
             }}
           />
+
+          {selectedMsg && (
+            <View style={[styles.replyBanner, { backgroundColor: theme.card, borderTopColor: theme.border, gap: 12 }]}>
+              <TouchableOpacity
+                onPress={() => {
+                  setReplyTo(selectedMsg);
+                  setSelectedMsg(null);
+                }}
+              >
+                <Text style={{ color: '#0EA5E9', fontWeight: '600', fontSize: 12 }}>Reply</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={async () => {
+                  const updated = await mobileApi.toggleReaction(selectedMsg.id, '👍').catch(() => null);
+                  if (updated) setMessages((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
+                  setSelectedMsg(null);
+                }}
+              >
+                <Text style={{ fontSize: 14 }}>👍</Text>
+              </TouchableOpacity>
+              {selectedMsg.senderId === session.user.id && (
+                <>
+                  <TouchableOpacity
+                    onPress={() => {
+                      setEditingMsg(selectedMsg);
+                      setDraft(selectedMsg.body ?? '');
+                      setSelectedMsg(null);
+                    }}
+                  >
+                    <Text style={{ color: '#10B981', fontWeight: '600', fontSize: 12 }}>Edit</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={async () => {
+                      const updated = await mobileApi.deleteMessage(selectedMsg.id, 'everyone').catch(() => null);
+                      if (updated) setMessages((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
+                      setSelectedMsg(null);
+                    }}
+                  >
+                    <Text style={{ color: '#EF4444', fontWeight: '600', fontSize: 12 }}>Delete</Text>
+                  </TouchableOpacity>
+                </>
+              )}
+              <TouchableOpacity onPress={() => setSelectedMsg(null)} style={{ marginLeft: 'auto' }}>
+                <Text style={{ color: theme.subtext, fontSize: 12 }}>Close</Text>
+              </TouchableOpacity>
+            </View>
+          )}
 
           {replyTo && (
             <View style={[styles.replyBanner, { backgroundColor: theme.card, borderTopColor: theme.border }]}>
@@ -516,17 +582,56 @@ export default function App() {
             @{session.user.username} • {connected ? 'Online' : 'Offline'}
           </Text>
         </View>
-        <TouchableOpacity
-          onPress={() => {
-            mobileApi.getDevices().then(setDevices).catch(() => undefined);
-            setShowSettings(true);
-          }}
-        >
-          <Text style={{ color: '#0EA5E9', fontWeight: '600' }}>Settings</Text>
-        </TouchableOpacity>
+        <View style={{ flexDirection: 'row', gap: 14 }}>
+          <TouchableOpacity onPress={() => setShowNewGroup((v) => !v)}>
+            <Text style={{ color: '#10B981', fontWeight: '600' }}>
+              {showNewGroup ? 'Cancel Group' : '+ Group'}
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => {
+              mobileApi.getDevices().then(setDevices).catch(() => undefined);
+              setShowSettings(true);
+            }}
+          >
+            <Text style={{ color: '#0EA5E9', fontWeight: '600' }}>Settings</Text>
+          </TouchableOpacity>
+        </View>
       </View>
 
       <View style={{ padding: 12, backgroundColor: theme.card, borderBottomWidth: 1, borderBottomColor: theme.border }}>
+        {showNewGroup && (
+          <View style={{ marginBottom: 10, gap: 8 }}>
+            <TextInput
+              style={[styles.input, { backgroundColor: theme.inputBg, borderColor: theme.border, color: theme.text, marginBottom: 0 }]}
+              placeholder="New group name..."
+              placeholderTextColor={theme.subtext}
+              value={groupTitle}
+              onChangeText={setGroupTitle}
+            />
+            {groupMemberIds.length > 0 && groupTitle.trim().length > 0 && (
+              <TouchableOpacity
+                style={styles.primaryBtn}
+                onPress={async () => {
+                  const grp = await mobileApi.createGroup({
+                    title: groupTitle.trim(),
+                    memberIds: groupMemberIds,
+                  });
+                  setShowNewGroup(false);
+                  setGroupTitle('');
+                  setGroupMemberIds([]);
+                  setSearchQuery('');
+                  setSearchResults([]);
+                  await openConversation(grp);
+                }}
+              >
+                <Text style={styles.primaryBtnText}>
+                  Create Group ({groupMemberIds.length} members)
+                </Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        )}
         <TextInput
           style={[styles.input, { backgroundColor: theme.inputBg, borderColor: theme.border, color: theme.text, marginBottom: 8 }]}
           placeholder="Search users to start a chat..."
@@ -556,14 +661,24 @@ export default function App() {
             key={u.id}
             style={[styles.convRow, { backgroundColor: theme.card, borderBottomColor: theme.border }]}
             onPress={async () => {
+              if (showNewGroup) {
+                setGroupMemberIds((prev) =>
+                  prev.includes(u.id) ? prev.filter((id) => id !== u.id) : [...prev, u.id],
+                );
+                return;
+              }
               const conv = await mobileApi.createDirectConversation(u.id);
               setSearchQuery('');
               setSearchResults([]);
               await openConversation(conv);
             }}
           >
-            <Text style={[styles.convTitle, { color: theme.text }]}>{u.displayName}</Text>
-            <Text style={[styles.convSub, { color: theme.subtext }]}>@{u.username} — Tap to chat</Text>
+            <Text style={[styles.convTitle, { color: theme.text }]}>
+              {u.displayName} {showNewGroup && groupMemberIds.includes(u.id) ? '✓' : ''}
+            </Text>
+            <Text style={[styles.convSub, { color: theme.subtext }]}>
+              @{u.username} — {showNewGroup ? 'Tap to select' : 'Tap to chat'}
+            </Text>
           </TouchableOpacity>
         ))}
       </View>

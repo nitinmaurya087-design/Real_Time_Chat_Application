@@ -106,4 +106,24 @@ export const mobileApi = {
       method: 'POST',
       body: JSON.stringify({ pushToken }),
     }),
+  createGroup: (payload: { title: string; memberIds: string[] }) =>
+    mobileFetch<ConversationDTO>('/groups', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  editMessage: (messageId: string, body: string) =>
+    mobileFetch<MessageDTO>(`/messages/${messageId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ body }),
+    }),
+  deleteMessage: (messageId: string, scope: 'self' | 'everyone') =>
+    mobileFetch<MessageDTO>(`/messages/${messageId}?scope=${scope}`, { method: 'DELETE' }),
+  toggleReaction: (messageId: string, emoji: string) =>
+    mobileFetch<MessageDTO>(`/messages/${messageId}/reactions`, {
+      method: 'POST',
+      body: JSON.stringify({ emoji }),
+    }),
+  blockUser: (blockedUserId: string) =>
+    mobileFetch('/blocks', { method: 'POST', body: JSON.stringify({ blockedUserId }) }),
+  deleteAccount: () => mobileFetch('/auth/account', { method: 'DELETE' }),
 };
