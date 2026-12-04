@@ -14,7 +14,7 @@ services:
     runtime: node
     region: oregon
     plan: free
-    buildCommand: npm install --legacy-peer-deps --workspace=@realtime/contracts --workspace=@realtime/validators --workspace=@realtime/api --include-workspace-root && npm run build:contracts && npx prisma generate --schema=apps/api/prisma/schema.prisma && npm run build --workspace=@realtime/api
+    buildCommand: npm install --legacy-peer-deps --include=dev --workspace=@realtime/contracts --workspace=@realtime/validators --workspace=@realtime/api --include-workspace-root && npm run build:contracts && npx prisma generate --schema=apps/api/prisma/schema.prisma && npm run build --workspace=@realtime/api
     startCommand: npx prisma migrate deploy --schema=apps/api/prisma/schema.prisma && npm run start --workspace=@realtime/api
     healthCheckPath: /health
     envVars:
