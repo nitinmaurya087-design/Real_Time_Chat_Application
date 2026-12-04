@@ -11,7 +11,8 @@ import type {
   UserProfileDTO,
 } from '@realtime/contracts';
 
-const API_BASE = import.meta.env.VITE_API_URL ?? 'http://localhost:4000/api/v1';
+const API_BASE =
+  import.meta.env.VITE_API_URL || (import.meta.env.PROD ? '' : 'http://localhost:4000/api/v1');
 const STORAGE_KEY = 'realtime_session';
 
 export interface StoredSession {
@@ -83,6 +84,11 @@ export async function apiFetch<T>(
   options: RequestInit = {},
   retry = true,
 ): Promise<T> {
+  if (!API_BASE) {
+    throw new Error(
+      'Production backend is not configured: set VITE_API_URL in Vercel Environment Variables and redeploy.',
+    );
+  }
   const session = loadSession();
   const headers = new Headers(options.headers);
   if (!(options.body instanceof FormData) && !headers.has('Content-Type')) {
